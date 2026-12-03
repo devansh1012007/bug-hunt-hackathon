@@ -223,7 +223,7 @@ def test_within_tenant_duplicate_registration_maps_to_4xx(client):
     # The staff account joins the CALLER's tenant (auth.py uses require_tenant
     # of the admin principal), so the duplicate must live in the SEEDED tenant —
     # the admin's own — for the violation to be within-tenant.
-    seed_tenant = _scalar("SELECT tenant_id FROM app.users WHERE email = 'admin@example.com'")
+    seed_tenant = _scalar("SELECT tenant_id FROM app.users WHERE email = 'admin@example.com'", {})
     _create_user(seed_tenant, "Wave3.Register.Dup@Example.com", with_password=False)
 
     admin_login = client.post("/v1/auth/login", json={"email": "admin@example.com", "password": "Dev-only!Passw0rd!"})
