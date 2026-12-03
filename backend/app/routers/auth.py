@@ -103,10 +103,16 @@ def login(body: LoginIn, request: Request, response: Response):
         # binds the SAME tenant context non-tenant logins derive from — no
         # session machinery change is possible or needed here.
         tenant_id: str | None = None
-        if body.tenant is not None:
+        # Slugs are stored lowercase (0001 app.tenants.slug; seed "sdc-vitb"),
+        # so normalize the raw input once: strip whitespace and lowercase for
+        # the LOOKUP only (the 1..80 length validation stays on the RAW input
+        # per the LoginIn model). A value that is all whitespace after the
+        # strip is treated as omitted (tenant-less login path).
+        tenant_slug = (body.tenant or "").strip().lower() or None
+        if tenant_slug is not None:
             tenant_row = s.execute(
                 text("SELECT id FROM app.tenants WHERE slug = :slug"),
-                {"slug": body.tenant},
+                {"slug": tenant_slug},
             ).first()
             if tenant_row is None:
                 # Keep unknown-slug failures on the same Argon2 path as a wrong password.

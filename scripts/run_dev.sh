@@ -46,7 +46,7 @@ sleep 2
 # timeout the script exits non-zero instead of reporting success (the old
 # `curl | head` pipeline masked the exit status behind head's).
 api_healthy=0
-for i in $(seq 1 30); do
+for _i in $(seq 1 30); do
   if curl -fsS http://127.0.0.1:8100/health >/dev/null 2>&1; then
     api_healthy=1
     curl -fsS http://127.0.0.1:8100/health; echo

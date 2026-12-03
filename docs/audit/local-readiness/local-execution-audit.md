@@ -12,7 +12,7 @@ Status: describes the actual local execution path as read from the repo (README 
 | API (FastAPI/uvicorn) | `scripts/run_dev.sh` (nohup) or manual | `python -m uvicorn app.main:app --host 127.0.0.1 --port 8100` | 127.0.0.1:8100; logs `logs/api.log` |
 | Worker (durable job worker) | `scripts/run_dev.sh` (nohup) or manual | `python worker.py` | none (polls app.jobs every 2 s); logs `logs/worker.log` |
 | Frontend (Vite dev server) | manual only | `npm run dev` in `frontend/` | 5173 (strictPort), proxies `/v1` + `/health` to 8100 |
-| Marina challenge app (participant target, optional) | manual only | `cd challenge-app && npm install && npm start` | 4173 (`config/default.js` port; env `MARINA_PORT`/`MARINA_HOST`) |
+| Marina challenge app (participant target, optional) | manual only | `cd challenge-app && npm ci && npm start` | 4173 (`config/default.js` port; env `MARINA_PORT`/`MARINA_HOST`) |
 
 Startup order that actually works: dev_db.sh (PG up + roles + schemas) → migrate.sh (schemas exist; self-bootstraps `app.schema_migrations`) → venv deps → `seed.py --reset` → uvicorn API → worker.py → frontend `npm run dev`. `scripts/run_dev.sh [--no-seed|--reset-seed]` chains steps 1-4 (DB, migrate, seed, API+worker nohup, health curl) but never the frontend.
 
@@ -32,15 +32,15 @@ Roles created by dev_db.sh / ci_bootstrap_db.sh: `app_api` (password `app_api_de
 
 ## 4. External service dependencies
 
-None beyond PostgreSQL. No Redis, no runner VM, no email, no Docker locally (CI uses a `postgres:17-alpine` service container, trust auth, `POSTGRES_USER=pgadmin`). The Marina challenge app is a standalone Node/Express + SQLite app (its own port 4173, sqlite file, `npm install`). Parity harness `scripts/check_challenge_parity.py` spins both Marina variants on separate loopback ports with temporary SQLite DBs. Optional external: `HIDDEN_TEST_RUNNER_PATH` executable (unset by default).
+None beyond PostgreSQL. No Redis, no runner VM, no email, no Docker locally (CI uses a `postgres:17-alpine` service container, trust auth, `POSTGRES_USER=pgadmin`). The Marina challenge app is a standalone Node/Express + SQLite app (its own port 4173, sqlite file, `npm ci`). Parity harness `scripts/check_challenge_parity.py` spins both Marina variants on separate loopback ports with temporary SQLite DBs. Optional external: `HIDDEN_TEST_RUNNER_PATH` executable (unset by default).
 
 ## 5. What the README quick-start actually does, step by step
 
 1. `DB=bughunt scripts/dev_db.sh` — locates PG binaries (PG_BIN → `../tools/pg17/bin` → PATH → `/usr/lib/postgresql/*/bin`), initdb trust auth into `../tools/pgdata` if absent (repairing stale pid file and empty runtime dirs), `pg_ctl start` on 127.0.0.1:5434 with socket dir `/tmp`, connectivity guard (psql -w as pgadmin; a foreign cluster aborts with a pointer to `PGPORT=5435`), creates DB `bughunt` + schemas app/gt/audit + roles + grants (same grant block as ci_bootstrap_db.sh).
-2. `DB=bughunt PGUSER=pgadmin scripts/migrate.sh` — same binary discovery, self-bootstraps schemas + `app.schema_migrations`, applies `backend/migrations/*.sql` in filename order (19 files, 0001–0019), idempotent via the tracking table.
+2. `DB=bughunt PGUSER=pgadmin scripts/migrate.sh` — same binary discovery, self-bootstraps schemas + `app.schema_migrations`, applies `backend/migrations/*.sql` in filename order (28 files, 0001-0028, no 0016), idempotent via the tracking table.
 3. venv: `cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` (fastapi 0.165.0, uvicorn[standard] 0.44.0, sqlalchemy, psycopg[binary], argon2-cffi, pyjwt, pydantic-settings, httpx, brotli...).
 4. Seed: `python scripts/build_marina_challenge.py --flags-only` (once per checkout; generates the untracked packaging-time flag manifests) then `cd backend && .venv/bin/python seed.py --reset` which applies the Fall Back event preset (6 Dec 2026), staff + 9 participants in 2 teams, two challenge versions (papyrus from `challenge-app/` via PARTICIPANT_FILES.json, marina from `challenge-app-option-b/`), GT from `organizer/gt-manifest.json` + FLAG-1 and sidequest flags from the untracked manifests `organizer/flag-1-plaintext.json` and `organizer/sidequest-plaintext.json` (never committed); prints dev credentials (password `Dev-only!Passw0rd!`).
-5. API + worker + frontend: uvicorn 8100 (background), worker.py (background), `npm install && npm run dev` (5173, proxying /v1 to 8100).
+5. API + worker + frontend: uvicorn 8100 (background), worker.py (background), `npm ci && npm run dev` (5173, proxying /v1 to 8100).
 
 Verification: `scripts/e2e_journey.py` (96 checks — 46 v1-loop plus 50 four-level; the CI job display name is retained verbatim for branch-protection stability; expects running API+worker+seeded DB; organizer lifecycle → participant submissions with idempotency/cooldown → reviewer queue → flags → release → results/leaderboard/audit chain/CSV export → dispute → four-level repo lock/gates/L1-L4). Demo accounts `organizer@`, `reviewer1@`, `p1.team1@`.. `example.com`. Marina optional on 4173.
 

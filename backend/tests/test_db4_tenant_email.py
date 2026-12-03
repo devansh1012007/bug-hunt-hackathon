@@ -155,10 +155,18 @@ def test_catalog_tenant_email_index_present_and_global_index_dropped(_test_db):
             assert normalized.startswith("create unique index"), f"must be a UNIQUE index: {rows[0][0]!r}"
             assert "on app.users" in normalized, f"index sits on the wrong table: {rows[0][0]!r}"
             assert "using btree" in normalized, f"index must be btree: {rows[0][0]!r}"
-            assert "(tenant_id, lower(email))" in normalized, f"tenant-scoped expression key drifted: {rows[0][0]!r}"
-            cur.execute(
-                "SELECT count(*) FROM pg_indexes WHERE schemaname = 'app' AND indexname = 'ix_app_users_email'"
+            # PostgreSQL 16/17 renders the expression key with an explicit cast:
+            # (tenant_id, lower((email)::text)) — the recorded rendering in
+            # test_db4_catalog_integrity.py. Compare the key after
+            # " using btree " with the ::text cast and spaces stripped (same
+            # PG-version-robustness fold) so the assertion still fails on any
+            # real drift of the key columns or expression.
+            _, _, key = normalized.partition(" using btree ")
+            compact_key = key.replace("::text", "").replace(" ", "")
+            assert compact_key in ("(tenant_id,lower(email))", "(tenant_id,lower((email)))"), (
+                f"tenant-scoped expression key drifted: {rows[0][0]!r}"
             )
+            cur.execute("SELECT count(*) FROM pg_indexes WHERE schemaname = 'app' AND indexname = 'ix_app_users_email'")
             assert cur.fetchone()[0] == 0, (
                 "the global ix_app_users_email must be dropped by 0028; leaving both in place "
                 "would keep cross-tenant email reuse impossible"
@@ -177,9 +185,7 @@ def test_same_email_in_two_tenants_is_allowed(client):
     _create_user(tenant_a, DUP_EMAIL, with_password=False)
     _create_user(tenant_b, DUP_EMAIL.upper(), with_password=False)  # case-insensitive group
     assert _scalar("SELECT count(*) FROM app.users WHERE lower(email) = :e", {"e": DUP_EMAIL}) == 2
-    assert (
-        _scalar("SELECT count(DISTINCT tenant_id) FROM app.users WHERE lower(email) = :e", {"e": DUP_EMAIL}) == 2
-    )
+    assert _scalar("SELECT count(DISTINCT tenant_id) FROM app.users WHERE lower(email) = :e", {"e": DUP_EMAIL}) == 2
 
 
 def test_same_email_twice_in_one_tenant_rejected_by_new_index(client):
@@ -202,7 +208,9 @@ def test_same_email_twice_in_one_tenant_rejected_by_new_index(client):
         "the within-tenant duplicate must be rejected by the NEW tenant-scoped index"
     )
     # exactly one row survived (the failed session rolled back its own attempt)
-    assert _scalar("SELECT count(*) FROM app.users WHERE lower(email) = :e", {"e": "wave3.same.tenant@example.com"}) == 1
+    assert (
+        _scalar("SELECT count(*) FROM app.users WHERE lower(email) = :e", {"e": "wave3.same.tenant@example.com"}) == 1
+    )
 
 
 def test_within_tenant_duplicate_registration_maps_to_4xx(client):

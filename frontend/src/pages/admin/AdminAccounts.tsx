@@ -23,7 +23,9 @@ export default function AdminAccounts() {
   // disabled). The real operation is the step-up-protected POST
   // /v1/admin/users/{user_id}/password-reset (routers/admin.py): body
   // { password } (12..200 chars), response { ok: true, email }. The backend
-  // never returns a token, so nothing is rendered as one.
+  // never returns a token, so nothing is rendered as one. The call is
+  // contract-correct but inert until the admin mock twin is wired to real
+  // user ids (AUD-003/DEC-1: mock-store ids are not UUIDs).
   const [stepUpUntil, setStepUpUntil] = useState<number | null>(null)
   const { nowMs, elevated } = useStepUpWindow(stepUpUntil)
   const [resetPassword, setResetPassword] = useState('')
@@ -34,6 +36,9 @@ export default function AdminAccounts() {
   function openReset(acct: AdminAccount) {
     setResetPassword('')
     setResetError(null)
+    // A fresh reset modal must not inherit a previous success banner (or a
+    // stale error) from an earlier reset on the same page visit.
+    setResetDone(null)
     setResetFor(acct)
   }
 
@@ -82,7 +87,7 @@ export default function AdminAccounts() {
           <h1 className="display admin-page-title">Admin Accounts</h1>
           <p className="muted small" style={{ marginTop: 6, maxWidth: '74ch' }}>
             Single shared admin login; individual identities. Role-based permissions, protected routes, session management,
-            login-attempt monitoring, admin-initiated password reset (no email), forced change after reset, and revocation.
+            login-attempt monitoring, admin-initiated password reset (no email), and revocation.
             Sample local directory; real credentials live in the platform backend.
           </p>
         </div>
@@ -161,7 +166,7 @@ export default function AdminAccounts() {
 
       {resetFor && (
         <Modal
-          title={`Reset password — ${resetFor.name}`}
+          title={`Reset password: ${resetFor.name}`}
           onClose={closeReset}
           actions={
             <>

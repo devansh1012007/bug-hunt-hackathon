@@ -12,9 +12,11 @@
 -- index enforced a global identity the data model never had — users already
 -- carry tenant_id — and it is what made cross-tenant email reuse impossible.
 -- The expression is lower(email) (not the raw string): every writer already
--- lowercases on write (auth.py:272, admin.py:1214) and login reads
--- lower(email) (auth.py:88), but nothing in the DB enforced case-normalized
--- uniqueness; (tenant_id, lower(email)) makes the stored contract enforceable.
+-- lowercases on write (routers/auth.py register; routers/admin.py
+-- register_event_participant existing-account lookup) and login reads
+-- lower(email) (routers/auth.py login tenant resolution block), but nothing
+-- in the DB enforced case-normalized uniqueness; (tenant_id, lower(email))
+-- makes the stored contract enforceable.
 -- The login API gains an optional server-resolved tenant slug in the SAME
 -- change (auth.py LoginIn.tenant), so AEB §5.7's forbidden ordering — flipping
 -- the index before tenant-aware login ships — cannot occur: both land in one

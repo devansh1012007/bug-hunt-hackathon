@@ -228,9 +228,8 @@ def test_participant_email_registered_in_other_tenant_creates_fresh_local_accoun
     admin's tenant and added to the team. On a pre-0028 chain the second
     account hits the old global unique index and this test fails loudly
     (fail-on-pre-fix, same discipline as test_db4_tenant_email.py)."""
-    from sqlalchemy import text
-
     from app.db import app_engine, app_session
+    from sqlalchemy import text
 
     admin = _staff(client, "admin@example.com")
     admin.post("/v1/auth/step-up", json={"password": STAFF_PW}).raise_for_status()
@@ -273,10 +272,14 @@ def test_participant_email_registered_in_other_tenant_creates_fresh_local_accoun
     assert result["participant_id"] != foreign_user_id
 
     with app_engine.connect() as conn:
-        rows = conn.execute(
-            text("SELECT id, tenant_id, role, password_hash FROM app.users WHERE lower(email) = :e"),
-            {"e": foreign_email},
-        ).mappings().all()
+        rows = (
+            conn.execute(
+                text("SELECT id, tenant_id, role, password_hash FROM app.users WHERE lower(email) = :e"),
+                {"e": foreign_email},
+            )
+            .mappings()
+            .all()
+        )
         assert len(rows) == 2, "the email now exists once per tenant (0028 tenant-scoped semantics)"
         assert {str(row["tenant_id"]) for row in rows} == {str(local_tenant_id), foreign_tenant_id}
         local_row = next(row for row in rows if str(row["tenant_id"]) == str(local_tenant_id))
