@@ -63,11 +63,14 @@ class LoginIn(BaseModel):
     # DB-4 Wave 3 (Q2 recorded answer, AUTH_EMAIL_BRIEF.md §3/§5): optional stable
     # tenant SLUG, resolved server-side against app.tenants.slug (unique,
     # 0001_init.sql:56-59). Additive and backward-compatible: omitting it keeps
-    # today's global-lookup behavior (with the 0028 fail-closed count-probe for
+    # today's global-lookup behavior (with the 0030 fail-closed count-probe for
     # ambiguous emails below). A raw tenant UUID is deliberately NOT handled as
     # such (SPEC §5.2: never trust an unauthenticated client UUID) — a UUID string
     # simply matches no slug and folds into the generic invalid-credentials path.
-    tenant: str | None = Field(default=None, min_length=1, max_length=80)
+    # F-025: no min_length — an empty or whitespace-only value is normalized to
+    # the tenant-less login path below, exactly like an omitted field, instead of
+    # splitting "" (422) from " " (tenant-less) across validation layers.
+    tenant: str | None = Field(default=None, max_length=80)
 
 
 @router.post("/auth/login")
@@ -105,9 +108,10 @@ def login(body: LoginIn, request: Request, response: Response):
         tenant_id: str | None = None
         # Slugs are stored lowercase (0001 app.tenants.slug; seed "sdc-vitb"),
         # so normalize the raw input once: strip whitespace and lowercase for
-        # the LOOKUP only (the 1..80 length validation stays on the RAW input
-        # per the LoginIn model). A value that is all whitespace after the
-        # strip is treated as omitted (tenant-less login path).
+        # the LOOKUP only (the max-length validation stays on the RAW input
+        # per the LoginIn model). A value that is empty or all whitespace after
+        # the strip is treated as omitted (tenant-less login path), the same
+        # normalization "" now receives from the model (F-025).
         tenant_slug = (body.tenant or "").strip().lower() or None
         if tenant_slug is not None:
             tenant_row = s.execute(
@@ -123,7 +127,7 @@ def login(body: LoginIn, request: Request, response: Response):
             user = (
                 s.execute(
                     text(
-                        "SELECT id, email, name, role, password_hash, token_version "
+                        "SELECT id, tenant_id, email, name, role, password_hash, token_version "
                         "FROM app.users WHERE lower(email) = :e AND tenant_id = CAST(:t AS uuid) FOR UPDATE"
                     ),
                     {"e": body.email.lower(), "t": tenant_id},
@@ -132,17 +136,18 @@ def login(body: LoginIn, request: Request, response: Response):
                 .first()
             )
         else:
-            # AEB §5.1 count-probe: since 0028 the same lower(email) may legally
+            # AEB §5.1 count-probe: since 0030 the same lower(email) may legally
             # exist in several tenants (ix_app_users_email is dropped for
             # ix_app_users_tenant_email). A tenant-less login must COUNT the
             # matches and fail closed on more than one — never pick an arbitrary
             # row (AEB §7: that would be a cross-tenant account takeover). The
-            # frontend translates the generic error into a "select your
-            # organization" prompt without learning WHICH tenants hold the email.
+            # generic error itself never reveals which tenants hold the email;
+            # the login page ships an optional organization field (AEB §5.5)
+            # a user can fill to disambiguate on the next attempt.
             candidates = (
                 s.execute(
                     text(
-                        "SELECT id, email, name, role, password_hash, token_version "
+                        "SELECT id, tenant_id, email, name, role, password_hash, token_version "
                         "FROM app.users WHERE lower(email) = :e FOR UPDATE"
                     ),
                     {"e": body.email.lower()},
@@ -165,9 +170,19 @@ def login(body: LoginIn, request: Request, response: Response):
             security.verify_password(body.password, None)
             raise ApiError("AUTH_INVALID_CREDENTIALS")
         if user["role"] == "participant":
+            # F-026: the first-claim gate asks for a team membership in the
+            # user's OWN tenant, not merely any membership row. Fail-safe either
+            # way (no API path creates cross-tenant memberships, and every
+            # downstream query is tenant-scoped), but the check now stays
+            # vocabulary-consistent with the tenant-scoped identity model.
             membership = s.execute(
-                text("SELECT 1 FROM app.team_members WHERE user_id = CAST(:uid AS uuid) LIMIT 1"),
-                {"uid": str(user["id"])},
+                text(
+                    "SELECT 1 FROM app.team_members tm "
+                    "JOIN app.teams t ON t.id = tm.team_id "
+                    "JOIN app.events e ON e.id = t.event_id "
+                    "WHERE tm.user_id = CAST(:uid AS uuid) AND e.tenant_id = CAST(:tenant AS uuid) LIMIT 1"
+                ),
+                {"uid": str(user["id"]), "tenant": str(user["tenant_id"])},
             ).first()
             if membership is None:
                 security.verify_password(body.password, user["password_hash"])
