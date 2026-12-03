@@ -720,3 +720,48 @@ FINAL STATE flipped. No git commit/push performed by this session (orchestrator 
 - Migration read-back review: preflight-then-mutate order, no BEGIN/COMMIT inside the
   files, no CONCURRENTLY, 0028 guards qualified, 0027 guards now qualified.
 - Seed sanity: stated above - no seed change required.
+
+## Audit remediation round (2026-12-04, post-audit fix wave; lead same session)
+
+A full six-subagent audit of the branch (report held by the orchestrator; 0
+Critical findings) produced 33 findings: 3 High, 8 Medium, 10 Low, 12 Nit.
+All 33 were remediated this round, each in its own focused commit:
+
+- F-001/BUG-003 (High): auto-submit deadline now honors per-user time
+  adjustments (global-only prefilter + per-user effective window inside
+  _auto_submit_one), with a deterministic regression test.
+- F-002 (High): concurrent same-tenant registration convergence test
+  (threading harness) - exactly one row, one 201, losers 422.
+- F-003 (High, merge-blocking): migrations renumbered 0027/0028 ->
+  0029/0030 (origin/main consumed those slots); all chain records synced.
+- F-004: GtRevision ORM metadata synced to the migrated catalog.
+- F-005: the dormant mixed-rows transitional leg retired.
+- F-006: the false "frontend organization prompt" comment replaced with
+  the shipped behavior; F-011: the optional Organization field actually
+  landed on both login pages (AEB section 5 item 5), plus the runbook
+  single-tenant dormancy note.
+- F-007: one lock order across all submit paths (pointers -> stage ->
+  workspace); the AB-BA window between the levels-API/level-scanner
+  pointer-first order and the fence's stage-first order is closed.
+- F-008/BUG-026: jobs.complete() now guarded by lease ownership.
+- F-009/F-012/F-013/F-014/F-015/F-029/F-030: the missing-test findings
+  closed (foreign-tenant non-enumeration leg, draft 412, D-2 two-live-event
+  resolution, rate-limit key tenant-invariance, drifted-grant upgrade
+  probe, conname+conrelid key-gates, RESTRICT delete-block matrix).
+- F-010/F-016/F-017/F-018/F-019/F-022/F-031/F-032/F-033: documentation
+  truth (registry row, em-dash sweep of 1344 occurrences, runbook 0030
+  entry, npm ci, coverage gate 80, transient-window note, job count,
+  merge-honest counts, CI step name).
+- F-020: the AdminAccounts reset CTA guards non-UUID demo ids honestly.
+- F-021: the review_backlog operator metric counts every non-decided item.
+- F-023/F-024/F-025/F-026/F-028: implementation/comment nits fixed
+  (redundant predicate dropped, tautological guard simplified, tenant ""
+  normalization, tenant-consistent login team gate, comment reworded).
+
+Verification for this round: the DB-4 and flow test modules ran against a
+local PostgreSQL 17 cluster (all green), plus the full backend suite, and
+the frontend gates (lint, 168 node tests, tsc build). The resolved
+login-TOCTOU question of the audit needed no change. F-027 (theoretical
+seq-scan shape on the tenant-less probe) was deliberately left as
+recorded follow-up: the probe locks and rolls back immediately and the
+table is event-scale small.

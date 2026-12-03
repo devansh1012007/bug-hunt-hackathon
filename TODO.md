@@ -149,6 +149,14 @@ current tree before starting.
   `LoginIn.tenant` per AUTH_EMAIL_BRIEF §5, DECISIONS.md D-6) — pending owner ratification. This
   checkbox stays unchecked until the PR merges; see docs/implementation/DB-4/ for the full evidence
   trail.
+  **Audit remediation 2026-12-04:** the branch audit's 33 findings (3 High, 8 Medium,
+  10 Low, 12 Nit; 0 Critical) were all remediated on this branch in one focused-commit
+  series - the merge-blocking migration slot collision (0027/0028 renumbered to
+  0029/0030), the auto-submit per-user deadline bug (BUG-003), the AB-BA submit lock
+  order, the jobs.complete() lease guard (BUG-026), the audit's missing-test findings
+  (convergence, isolation, 412, D-2 resolution, rate-limit invariance, drifted-grant
+  probe), and the documentation truth fixes (registry row, em-dash sweep, runbook
+  entries). Evidence in WAVE_LOG's audit-remediation entry and the test files.
 - [x] **DB-5. Seed/reset and grant safety (F-D-06/07).** Add a production guard
   that refuses to run `seed.py` against a non-dev `DATABASE_URL`; guard
   `seed.py --reset` TRUNCATE behind an explicit flag; tighten the `app_api`
