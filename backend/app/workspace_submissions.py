@@ -7,7 +7,9 @@ NOT a post-commit side effect:
 
     BEGIN
       reserve idempotency key and payload hash
-      [manual path: participant pointer FOR UPDATE - existing order preserved]
+      lock every team-member pointer row (sorted)  -- F-007: pointers BEFORE
+      the stage row, matching levels.py and auto_submit.py's pointer -> stage
+      order; one lock order across every submit path
       SELECT stage row ... FOR UPDATE        -- stage row BEFORE workspace row
       now = SELECT clock_timestamp()         -- the only acceptance clock read
       validate in order: paused -> not active -> ended -> caps/schema
@@ -205,10 +207,33 @@ def submit_workspace_level(
                 "level_no": level_no,
             }
 
-        # --- lock order: stage -> workspace (mutex -> row) -> pointers -------
-        # Finding 14: no pointer lock before the stage row any more; the
-        # per-member pointer rows are locked once, in sorted order, inside
-        # _close_team_level AFTER the workspace row (deterministic order).
+        # --- lock order: pointers (sorted) -> stage -> workspace (mutex -> row) ---
+        # F-007: the levels-API manual submit (levels.py) and the level
+        # auto-submit scanner (auto_submit.py) take the participant pointer
+        # FIRST and the stage row second. This fence used to take the stage
+        # row first and the member pointers only inside _close_team_level
+        # (stage -> workspace -> pointers), an AB-BA window against those
+        # paths at a deadline: a manual submit racing the auto-close could
+        # deadlock and surface a 500 to a participant. Every team member's
+        # pointer row is now locked here, in sorted user order, BEFORE the
+        # stage row, so all submit paths share one lock order:
+        # pointers -> stage -> workspace. A member without rows gets the
+        # idempotent init (ON CONFLICT DO NOTHING) exactly like
+        # _close_team_level's loop; the locks taken there later in this same
+        # transaction are no-ops.
+        for (member_user_id,) in s.execute(
+            text("SELECT user_id FROM app.team_members WHERE team_id = CAST(:t AS uuid) ORDER BY user_id"),
+            {"t": team_id},
+        ).all():
+            member_ptr = s.execute(
+                text(
+                    "SELECT level_no, node FROM app.participant_pointers "
+                    "WHERE user_id = CAST(:u AS uuid) AND event_id = CAST(:e AS uuid) FOR UPDATE"
+                ),
+                {"u": str(member_user_id), "e": event_id},
+            ).first()
+            if member_ptr is None:
+                flow.init_participant_flow(s, event_id, str(member_user_id))
         if trigger == "manual":
             flow.init_participant_flow(s, event_id, actor_id)
         stage_row = (
