@@ -317,63 +317,11 @@ def test_event_a_rows_untouched_by_the_multi_membership_4xx_paths(client, two_ev
         ), f"no {table} row may exist for the multi-membership user in event B under the old keys"
 
 
-def test_mixed_rows_draft_save_gets_deterministic_4xx_never_500(client, two_events):
-    """PLAN §6 mode 3, mixed-rows shape: pointer row in event B + draft row in event A.
-
-    The old keys allow exactly that combination (pointer is UNIQUE(user_id) —
-    one row, moved to B; the draft still conflicts on the old
-    (author_id, level_no) key from A). The swallowed INSERT falls through to the
-    event-scoped FOR UPDATE, which finds no row for event B — the deterministic
-    4xx mitigation (NOT_FOUND) instead of INTERNAL_ERROR/500 — and event A's
-    draft stays byte-identical.
-    """
-    world = two_events
-    multi = flow_client(client, MULTI_EMAIL)
-
-    before_draft_a = _rows(
-        "SELECT level_no, payload, version, updated_at FROM app.level_drafts "
-        "WHERE author_id = CAST(:u AS uuid) AND event_id = CAST(:e AS uuid) ORDER BY level_no",
-        {"u": world["multi_id"], "e": world["event_a"]},
-    )
-    assert before_draft_a, "fixture keeps the draft row in event A"
-
-    # Mixed-rows state: the single pointer row (old key = one row per user)
-    # moves to event B while the draft stays in event A.
-    with app_session() as s:
-        s.execute(
-            text("UPDATE app.participant_pointers SET event_id = CAST(:eb AS uuid) WHERE user_id = CAST(:u AS uuid)"),
-            {"eb": world["event_b"], "u": world["multi_id"]},
-        )
-    # Fixture sanity: the pointer now sits in event B at L1 explain, so the
-    # put_level_draft pointer gate passes and the failure happens later, at
-    # the swallowed-insert/empty-FOR-UPDATE branch (levels.py mixed-rows mode).
-    assert (
-        _scalar(
-            "SELECT level_no FROM app.participant_pointers WHERE user_id = CAST(:u AS uuid)",
-            {"u": world["multi_id"]},
-        )
-        == 1
-    )
-
-    draft_save = multi.put("/v1/levels/1/draft", json={"payload": {"flags": ["never-written"]}})
-    assert draft_save.status_code == 404, draft_save.text
-    assert draft_save.json()["error"]["code"] == "NOT_FOUND"
-    assert draft_save.status_code < 500
-
-    # Event A's draft is untouched: content, version and timestamp identical.
-    assert (
-        _rows(
-            "SELECT level_no, payload, version, updated_at FROM app.level_drafts "
-            "WHERE author_id = CAST(:u AS uuid) AND event_id = CAST(:e AS uuid) ORDER BY level_no",
-            {"u": world["multi_id"], "e": world["event_a"]},
-        )
-        == before_draft_a
-    )
-    # And no draft materialized in event B for this author under the old keys.
-    assert (
-        _scalar(
-            "SELECT count(*) FROM app.level_drafts WHERE author_id = CAST(:u AS uuid) AND event_id = CAST(:e AS uuid)",
-            {"u": world["multi_id"], "e": world["event_b"]},
-        )
-        == 0
-    )
+# F-005 (audit 2026-12-04): the mixed-rows draft-save leg that lived here is
+# RETIRED. Its expectation (swallowed insert -> empty FOR UPDATE -> 404) is
+# unreachable on any chain the module can run on: the draft upsert's ON
+# CONFLICT (event_id, author_id, level_no) target cannot match a pre-0025
+# constraint, so on a pre-0025 chain the insert would raise 42P10, not
+# swallow; on the full chain the module self-skips. The behavior that
+# matters (event-scoped draft isolation) is pinned by
+# test_db4_multi_event_isolation.py.
