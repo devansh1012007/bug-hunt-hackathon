@@ -1225,10 +1225,13 @@ def register_event_participant(
                 )
             else:
                 user_id = str(existing["id"])
-                if str(existing["tenant_id"]) != str(event["tenant_id"]) or existing["role"] != "participant":
+                # F-024: the lookup above is already tenant-scoped to the
+                # event's tenant, so a tenant mismatch is impossible here;
+                # the live guard is the role check alone.
+                if existing["role"] != "participant":
                     raise ApiError(
                         "VALIDATION_ERROR",
-                        details={"email": "This email is already registered for a different account role or tenant."},
+                        details={"email": "This email is already registered to a non-participant account."},
                     )
                 membership = s.execute(
                     text(
@@ -3323,9 +3326,7 @@ def system_health(p: Principal = Depends(require_organizer)):
                 "FROM app.outbox_events WHERE delivered_at IS NULL"
             )
         ).scalar_one()
-        review_backlog = s.execute(
-            text("SELECT count(*) FROM app.review_items WHERE status IN ('open','in_review')")
-        ).scalar_one()
+        review_backlog = s.execute(text("SELECT count(*) FROM app.review_items WHERE status <> 'decided'")).scalar_one()
         open_disputes = s.execute(text("SELECT count(*) FROM app.disputes WHERE status='open'")).scalar_one()
     # DB pool stats are cheap to read from the SQLAlchemy engine status; surface
     # them so an operator can spot pool exhaustion without a separate metrics endpoint.

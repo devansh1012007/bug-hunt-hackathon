@@ -205,9 +205,10 @@ def set_level_status(
         # old user-global keys — the row pre-exists in THIS event (re-UPDATE
         # lands the status) or the row exists only in ANOTHER event (the
         # insert is swallowed on the old user key and the re-UPDATE matches 0
-        # rows: the documented transitional refusal, never a cross-event
-        # write). Under the event-scoped keys (0025) the insert simply
-        # succeeds and the re-UPDATE is a no-op.
+        # rows: the status write silently no-ops in that shape, never a
+        # cross-event write; the callers' pointer gates surface the 4xx).
+        # Under the event-scoped keys (0025) the insert simply succeeds and
+        # the re-UPDATE is a no-op.
         session.execute(
             text(
                 "UPDATE app.participant_progress SET status = :s, "
