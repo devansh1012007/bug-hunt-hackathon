@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import platform
 import traceback
@@ -25,6 +26,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .db import app_session, db_now, uuid7
+
+logger = logging.getLogger(__name__)
 
 RETRY_BACKOFF_S = [10, 60, 300, 900]
 
@@ -201,11 +204,23 @@ def complete(session: Session, job_id: str, *, now: datetime | None = None) -> N
     # requeue_expired_leases cannot reclaim a finished job; lease_owner is
     # cleared too (NULL when pending/done, per migration 0012). The timestamp
     # reads the database clock to stay comparable with lease_until.
+    # BUG-026 / audit F-008: the flip is now guarded by the SAME ownership
+    # discipline fail() already applies: only the worker that holds the lease
+    # (status='running' AND lease_owner=this worker) may mark the job done. A
+    # stale lease-holder whose job was requeued and re-claimed by another
+    # worker must not mark the re-claimed (re-running or re-queued) job done
+    # while that worker executes it; a rowcount of 0 is a lost lease,
+    # logged and skipped, not an error.
     now = now or db_now(session)
-    session.execute(
-        text("UPDATE app.jobs SET status='done', lease_until=NULL, lease_owner=NULL, updated_at=:now WHERE id=:id"),
-        {"now": now, "id": job_id},
+    res = session.execute(
+        text(
+            "UPDATE app.jobs SET status='done', lease_until=NULL, lease_owner=NULL, updated_at=:now "
+            "WHERE id=:id AND status='running' AND lease_owner=:worker"
+        ),
+        {"now": now, "id": job_id, "worker": WORKER_ID},
     )
+    if not (res.rowcount or 0):
+        logger.warning("jobs.complete: lease lost or already turned over for job %s; not marking done", job_id)
 
 
 def fail(session: Session, job_id: str, error: str, *, now: datetime | None = None) -> None:
