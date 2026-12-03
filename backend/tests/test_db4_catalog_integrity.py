@@ -177,10 +177,11 @@ def _assert_constraint(cur, conname: str) -> None:
 
 def _normalize_indexdef(indexdef: str) -> str:
     """Whitespace/case-normalized indexdef with PG's cast and quote noise
-    stripped (::character varying/::text, quote characters) — stable across
-    PostgreSQL major versions' pg_get_indexdef rendering."""
+    stripped (::character varying/::text[]/::text, quote characters) — stable
+    across PostgreSQL major versions' pg_get_indexdef rendering. ::text[] must
+    be stripped before ::text so the array-cast residue [] cannot survive."""
     normalized = " ".join(indexdef.split()).lower()
-    for noise in ("::character varying", "::text", "'", '"'):
+    for noise in ("::character varying", "::text[]", "::text", "'", '"'):
         normalized = normalized.replace(noise, "")
     return normalized
 

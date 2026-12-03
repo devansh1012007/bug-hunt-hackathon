@@ -114,7 +114,9 @@ see WAVE_LOG's second-merge addendum and DECISIONS D-3. Current chain tail:
 - Known deferral (recorded in D-6, not silently dropped): the admin participant-create
   existing-account lookup stays global-by-email + Python tenant guard (fail-safe; the
   AEB §5.3 tenant-scoped rewrite belongs with the admin-router owner — outside this
-  session's file ownership).
+  session's file ownership). **[SUPERSEDED 2026-12-04]** landed in commit `3afb68a`
+  (tenant-scoped lookup, fresh-local-account cross-tenant semantics, pinned by a new
+  `test_admin_managed_accounts.py` test); see the D-6 supersede note.
 - Frontend deliberately untouched: AEB §5.5 makes the tenant-slug field an OPTIONAL
   backend-first addition (existing `{email, password}` clients keep working); the
   deliverable contract for this session was backend-only.

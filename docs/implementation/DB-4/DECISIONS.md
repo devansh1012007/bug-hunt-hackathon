@@ -169,3 +169,14 @@ WAVE_LOG's wave3-activation entry):
   still rejects any cross-tenant match with a 4xx — but cross-tenant email reuse via
   that endpoint is blocked at the app layer even though the index now allows it; the
   tenant-scoped rewrite belongs with the admin-router owner.
+  **[SUPERSEDED 2026-12-04, same day]** The deferral landed in commit `3afb68a`
+  (review round 1 follow-up): the lookup is now `WHERE lower(email) = :email AND
+  tenant_id = CAST(:tenant AS uuid) FOR UPDATE` (server-derived via
+  `require_event_in_tenant`), cross-tenant emails create a fresh passwordless local
+  participant (201), the within-tenant 422 message is preserved verbatim, and the
+  behavior is pinned by `test_admin_managed_accounts.py::
+  test_participant_email_registered_in_other_tenant_creates_fresh_local_account`
+  (fails loud on a pre-0028 chain). Known follow-up (non-blocking, recorded for the
+  DB-5 owner pass): the participant login "must be attached to a team" gate
+  (`routers/auth.py`) is not yet tenant-predicated — downstream queries all remain
+  `p.tenant_id`-scoped and fail closed, so no boundary is crossed.
