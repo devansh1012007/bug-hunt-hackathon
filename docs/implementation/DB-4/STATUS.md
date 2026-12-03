@@ -96,8 +96,9 @@ the pair renumbered to `0029_db4_constraint_hardening.sql` / `0030_db4_tenant_sc
 (content unchanged, never applied under the old names on any shared chain; the REVOKE still
 sorts after the file that creates `app.level_ticket_results`). Current chain tail:
 `0025_event_scoped_flow_uniqueness` → `0026_level_ticket_results` → `0029_db4_constraint_hardening`
-→ `0030_db4_tenant_scoped_email` (Wave 3 activation, 2026-12-04; post-merge the tree also
-carries main's `0026_level_artifact_scoring` and `0027_submission_ticket_result_bounds`).
+→ `0030_db4_tenant_scoped_email` → `0031_users_login_email_probe_index` (audit F-027 closure,
+2026-12-04; post-merge the tree also carries main's `0026_level_artifact_scoring` and
+`0027_submission_ticket_result_bounds`).
 
 ## Wave 3 activation addendum (2026-12-04, session wave3-activation)
 

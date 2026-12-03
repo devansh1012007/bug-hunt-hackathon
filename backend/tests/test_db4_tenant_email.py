@@ -173,6 +173,32 @@ def test_catalog_tenant_email_index_present_and_global_index_dropped(_test_db):
             )
 
 
+def test_catalog_lower_email_probe_index_present(_test_db):
+    """0031 serves the tenant-less login ambiguity probe: the plain,
+    NON-UNIQUE functional index ix_app_users_lower_email ON app.users
+    (lower(email)) exists exactly once (audit F-027; the tenant-scoped
+    unique's leading tenant_id column cannot serve the tenant-less probe).
+    Same whitespace/case-normalized, PG-version-robust compare fold as the
+    tenant-email index test above."""
+    with psycopg.connect(ADMIN_DSN) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_app_users_lower_email'")
+            rows = cur.fetchall()
+            assert len(rows) == 1, (
+                "ix_app_users_lower_email must exist exactly once: this database's migration "
+                "chain does not yet include 0031_users_login_email_probe_index.sql"
+            )
+            normalized = " ".join(rows[0][0].split()).lower()
+            assert normalized.startswith("create index"), (
+                f"must be a PLAIN index (never unique: the same email may exist per tenant): {rows[0][0]!r}"
+            )
+            assert "on app.users" in normalized, f"index sits on the wrong table: {rows[0][0]!r}"
+            assert "using btree" in normalized, f"index must be btree: {rows[0][0]!r}"
+            _, _, key = normalized.partition(" using btree ")
+            compact_key = key.replace("::text", "").replace(" ", "")
+            assert compact_key in ("(lower(email))", "(lower((email)))"), f"probe index key drifted: {rows[0][0]!r}"
+
+
 # --- 2. uniqueness semantics ----------------------------------------------------
 
 
