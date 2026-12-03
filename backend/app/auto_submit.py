@@ -53,8 +53,17 @@ def _expired_levels(session) -> list[dict]:
     now = session.execute(text("SELECT clock_timestamp()")).scalar_one()
     out = []
     for r in rows:
+        # F-001 / BUG-003: this PREFILTER uses global (user_id IS NULL)
+        # adjustments only. Summing per-user accommodation rows here shifted
+        # every participant's auto-submit deadline whenever any one
+        # participant received an adjustment. Each participant's own window is
+        # re-derived per user inside _auto_submit_one via flow._effective_end,
+        # mirroring the gate the participant actually faces.
         adj = session.execute(
-            text("SELECT COALESCE(SUM(delta_seconds), 0) FROM app.time_adjustments WHERE stage_id = CAST(:s AS uuid)"),
+            text(
+                "SELECT COALESCE(SUM(delta_seconds), 0) FROM app.time_adjustments "
+                "WHERE stage_id = CAST(:s AS uuid) AND user_id IS NULL"
+            ),
             {"s": str(r["id"])},
         ).scalar_one()
         # The effective close is the scheduled deadline, or the actual end
@@ -80,7 +89,6 @@ def _pending_participants(session, stage_id: str, level_no: int) -> list[str]:
             "AND ptr.level_no = :l AND ptr.node IN ('explain', 'exec') "
             "AND EXISTS (SELECT 1 FROM app.team_members tm JOIN app.teams t ON t.id = tm.team_id "
             "            WHERE tm.user_id = pp.user_id AND t.event_id = pp.event_id) "
-            "AND EXISTS (SELECT 1 FROM app.stages st2 WHERE st2.id = CAST(:s AS uuid)) "
             "AND pp.event_id = (SELECT event_id FROM app.stages WHERE id = CAST(:s AS uuid)) "
             "ORDER BY pp.user_id"
         ),
@@ -249,6 +257,20 @@ def _auto_submit_one(member: dict, user_id: str, level_no: int, stage: dict) -> 
         if stage_state["status"] == "paused":
             return None
         now = s.execute(text("SELECT clock_timestamp()")).scalar_one()
+        # F-001 / BUG-003: each participant faces their OWN effective close:
+        # the early-close-aware stage deadline plus the global adjustment
+        # rows plus their personal rows, plus grace - exactly the window
+        # compute_gate applies via flow._effective_end on the
+        # participant-facing paths. The scan prefilter is global-only, so a
+        # user whose personal accommodation keeps their window open must not
+        # be auto-submitted (or marked missed) by this scan; a later scan
+        # owns them once their own window closes.
+        eff_close = stage["ends_at"]
+        if stage["ended_at"] is not None and stage["ended_at"] < eff_close:
+            eff_close = stage["ended_at"]
+        eff_end = flow._effective_end(s, {"id": stage["id"], "ends_at": eff_close}, user_id)
+        if eff_end is not None and now <= eff_end + timedelta(seconds=int(stage["grace_seconds"] or 0)):
+            return None  # this participant's own window is still open
         if choice is None:
             # repo never locked and the window closed: record the miss, do not fabricate a submission
             flow.set_level_status(s, event_id, user_id, level_no, "missed")
