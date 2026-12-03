@@ -258,13 +258,15 @@ def _auto_submit_one(member: dict, user_id: str, level_no: int, stage: dict) -> 
             return None
         now = s.execute(text("SELECT clock_timestamp()")).scalar_one()
         # F-001 / BUG-003: each participant faces their OWN effective close:
-        # the early-close-aware stage deadline plus the global adjustment
-        # rows plus their personal rows, plus grace - exactly the window
-        # compute_gate applies via flow._effective_end on the
-        # participant-facing paths. The scan prefilter is global-only, so a
-        # user whose personal accommodation keeps their window open must not
-        # be auto-submitted (or marked missed) by this scan; a later scan
-        # owns them once their own window closes.
+        # the stage deadline (early-close aware via ended_at, which the
+        # participant-facing status gate expresses as the stage moving past
+        # 'active') plus the global adjustment rows plus their personal rows,
+        # plus grace - for scheduled closes, exactly the window compute_gate
+        # applies via flow._effective_end on the participant-facing paths.
+        # The scan prefilter is global-only, so a user whose personal
+        # accommodation keeps their window open must not be auto-submitted
+        # (or marked missed) by this scan; a later scan owns them once their
+        # own window closes.
         eff_close = stage["ends_at"]
         if stage["ended_at"] is not None and stage["ended_at"] < eff_close:
             eff_close = stage["ended_at"]

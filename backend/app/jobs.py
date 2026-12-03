@@ -204,9 +204,11 @@ def complete(session: Session, job_id: str, *, now: datetime | None = None) -> N
     # requeue_expired_leases cannot reclaim a finished job; lease_owner is
     # cleared too (NULL when pending/done, per migration 0012). The timestamp
     # reads the database clock to stay comparable with lease_until.
-    # BUG-026 / audit F-008: the flip is now guarded by the SAME ownership
-    # discipline fail() already applies: only the worker that holds the lease
-    # (status='running' AND lease_owner=this worker) may mark the job done. A
+    # BUG-026 / audit F-008: the flip now carries an ownership guard one
+    # step stricter than fail()'s row-lock serialization (fail() takes the
+    # job row FOR UPDATE before deciding; it has no lease_owner predicate):
+    # only the worker that holds the lease (status='running' AND
+    # lease_owner=this worker) may mark the job done. A
     # stale lease-holder whose job was requeued and re-claimed by another
     # worker must not mark the re-claimed (re-running or re-queued) job done
     # while that worker executes it; a rowcount of 0 is a lost lease,

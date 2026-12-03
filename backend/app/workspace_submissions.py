@@ -507,9 +507,11 @@ def _close_team_level(
     per-participant deadline scanner no longer owes them a duplicate artifact
     submission. Unacknowledged local-only edits stay excluded (§6.4).
 
-    Finding 14: pointer rows are locked in deterministic sorted order (by
-    user_id) AFTER the workspace row; the lock order is now
-    stage -> workspace -> participant_pointers (sorted)."""
+    F-007: every member's pointer row was already locked (sorted, by user_id)
+    BEFORE the stage row at the top of the fence transaction, so the FOR
+    UPDATE statements below re-lock rows this same transaction already
+    holds (no-ops) and remain as re-reads under lock; the fence's lock order
+    is pointers -> stage -> workspace."""
     status = "auto_submitted" if trigger == "auto" else "submitted"
     members = s.execute(
         text("SELECT user_id FROM app.team_members WHERE team_id = CAST(:t AS uuid) ORDER BY user_id"),

@@ -286,3 +286,56 @@ def test_expired_lease_dead_letters_at_max_attempts(client):
     assert row.status == "dead"
     assert row.attempts == 2
     assert row.last_error == "lease expired"
+
+
+def test_complete_requires_the_lease_and_ignores_a_stale_holder(seeded_db, frozen_job_clock):
+    """F-008 / BUG-026: only the worker holding the lease may mark a job done.
+
+    A stale lease-holder whose job was requeued and re-claimed by another
+    worker must not mark the re-claimed (re-running) job done while that
+    worker executes it: complete() flips nothing on a lost lease, and the
+    legitimate holder's complete() still lands the 'done' transition.
+    """
+    with app_session() as session:
+        job_id = jobs.enqueue(session, "complete-guard", {}, max_attempts=3)
+        session.execute(
+            text("UPDATE app.jobs SET run_after = :time WHERE id = CAST(:id AS uuid)"),
+            {"id": job_id, "time": frozen_job_clock - timedelta(seconds=1)},
+        )
+
+    # this process claims the job: lease_owner becomes WORKER_ID, status 'running'
+    with app_session() as session:
+        claimed = jobs.claim_next(session, kinds=["complete-guard"])
+        assert claimed is not None
+    stored = _job(job_id)
+    assert stored["status"] == "running"
+    assert stored["lease_owner"] == jobs.WORKER_ID
+
+    # the lease is lost mid-run: the job was re-claimed by ANOTHER worker
+    # (simulated directly, the same shape requeue_expired_leases + claim_next
+    # produce: lease_owner turns over, status stays 'running')
+    with app_session() as session:
+        session.execute(
+            text("UPDATE app.jobs SET lease_owner = :other, status = 'running' WHERE id = CAST(:id AS uuid)"),
+            {"id": job_id, "other": "other-host:999"},
+        )
+
+    # the stale holder's complete() must be a no-op: the job is NOT done
+    with app_session() as session:
+        jobs.complete(session, job_id)
+    still_running = _job(job_id)
+    assert still_running["status"] == "running", "a lost lease must not mark the job done"
+    assert still_running["lease_owner"] == "other-host:999"
+
+    # the worker that actually holds the lease completes the job normally
+    with app_session() as session:
+        session.execute(
+            text("UPDATE app.jobs SET lease_owner = :me WHERE id = CAST(:id AS uuid)"),
+            {"id": job_id, "me": jobs.WORKER_ID},
+        )
+        jobs.complete(session, job_id)
+    done = _job(job_id)
+    assert done["status"] == "done"
+    assert done["lease_until"] is None
+    assert done["lease_owner"] is None
+    assert done["updated_at"] == frozen_job_clock

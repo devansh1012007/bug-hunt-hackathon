@@ -544,6 +544,14 @@ def test_foreign_tenant_requester_is_non_enumerating_on_db4_routes(world, client
     per-request request_id is the only field that differs by design. A foreign
     tenant holding a live event is therefore indistinguishable from a tenant
     holding nothing: nothing enumerates tenant A's event either way.
+
+    Leg 3 (adversarial, review hardening): the foreign participant is ALSO
+    hand-inserted into tenant-A's team (the cross-tenant membership no API
+    path can produce, the exact F-026 shape) while their own tenant-B event
+    is demoted to 'ready'. The tenant predicate in levels.py _member must
+    still resolve inside the caller's tenant: without the predicate the
+    live-DESC ordering would pick tenant-A's LIVE event and serve its
+    stages - the mutation this leg exists to catch.
     """
     ctx = world
     foreign = _foreign_tenant_world()
@@ -595,6 +603,30 @@ def test_foreign_tenant_requester_is_non_enumerating_on_db4_routes(world, client
         )
         == 0
     ), "no draft row may materialize under tenant A's event for the foreign participant"
+
+    # Leg 3 (adversarial, review hardening): cross-tenant membership + own
+    # event demoted to 'ready'. The tenant predicate keeps resolution (and
+    # every served id) inside the caller's tenant; dropping the predicate
+    # makes the LIVE tenant-A event win the live-DESC ordering and leak.
+    with app_session() as s:
+        s.execute(
+            text(
+                "INSERT INTO app.team_members (id, team_id, user_id, is_lead) "
+                "VALUES (CAST(:i AS uuid), CAST(:t AS uuid), CAST(:u AS uuid), false)"
+            ),
+            {"i": str(uuid.uuid4()), "t": ctx["team_a"], "u": foreign["participant_id"]},
+        )
+        s.execute(
+            text("UPDATE app.events SET status = 'ready' WHERE id = CAST(:e AS uuid)"), {"e": foreign["event_id"]}
+        )
+    adversarial = pc.get("/v1/levels")
+    assert adversarial.status_code == 200, adversarial.text
+    assert [lvl["stage_id"] for lvl in adversarial.json()["levels"]] == [foreign["stage_id"]], (
+        "the tenant predicate must keep resolution inside the caller's tenant even when a "
+        "hand-inserted cross-tenant membership points at a live foreign event"
+    )
+    for stage_id in a_stages:
+        assert stage_id not in adversarial.text, "a tenant-A stage id leaked via the cross-tenant membership"
 
     # the byte-identical leg: a foreign-tenant requester with no membership
     # looks exactly like an unknown user on the same routes
