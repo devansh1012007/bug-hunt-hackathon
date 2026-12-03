@@ -47,7 +47,7 @@ lobby shows "No team record on this account", go to the organizers desk; they ca
   at phone through desktop widths in Chromium; Firefox works, other browsers
   are untested.
 - Node.js 22.5 or newer on your machine: the challenge app runs locally with
-  `npm install` and `npm start` and opens on http://localhost:4173. Nothing
+  `npm ci` and `npm start` and opens on http://localhost:4173. Nothing
   you build or fix is uploaded anywhere; only your reports go to the
   platform.
 - The venue network serves the platform and blocks outside AI services during

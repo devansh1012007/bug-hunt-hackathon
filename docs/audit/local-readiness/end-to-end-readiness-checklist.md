@@ -45,7 +45,7 @@ Concrete checklist for a full local run from clean checkout to results published
 
 ## 7. Optional extras
 
-- [ ] Marina challenge app: `cd challenge-app && npm install && npm start` → http://localhost:4173 (SQLite, self-contained).
+- [ ] Marina challenge app: `cd challenge-app && npm ci && npm start` → http://localhost:4173 (SQLite, self-contained).
 - [ ] A/B parity: `python3 scripts/check_challenge_parity.py` (spins both Marina variants on separate loopback ports with temp SQLite DBs).
 - [ ] Load test (dev scale): `python3 scripts/load_test.py --base http://127.0.0.1:8100 --users 60` → prints p50/p95/p99; NOTE: it does NOT write `docs/LOAD_TEST_REPORT.md` despite its docstring; paste results by hand.
 
