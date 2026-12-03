@@ -20,6 +20,7 @@ import { startHarness, mockFetch, unmockFetch, assert } from './harness.mjs'
 
 const APP_SRC = fileURLToPath(new URL('../../src/App.tsx', import.meta.url))
 const LOGIN_SRC = fileURLToPath(new URL('../../src/pages/admin/AdminLogin.tsx', import.meta.url))
+const ACCOUNTS_SRC = fileURLToPath(new URL('../../src/pages/admin/AdminAccounts.tsx', import.meta.url))
 
 test('AdminLogin directs forgotten passwords to another admin and ships no reset link', async () => {
   const { load, stop } = await startHarness()
@@ -89,4 +90,29 @@ test('the shipped route table and login source contain no reset references', asy
   assert.ok(!appSrc.includes('AdminPasswordReset'), 'App.tsx must not import the removed reset page')
   assert.ok(!appSrc.includes('AdminResetWrapper'), 'App.tsx must not keep the removed route wrapper')
   assert.ok(!loginSrc.includes('admins/reset'), 'AdminLogin.tsx must not link a reset route')
+})
+
+test('the admin accounts console calls the step-up-protected admin password-reset endpoint (A-2)', async () => {
+  const accountsSrc = await readFile(ACCOUNTS_SRC, 'utf8')
+  // The login-page removal is pinned above; this pins the accounts console's
+  // own reset CTA: it must call the real admin operation
+  // (POST /v1/admin/users/{user_id}/password-reset), not the absent
+  // self-service route POST /v1/auth/password/reset-request, and must follow
+  // the shared step-up gate every other privileged admin page uses.
+  assert.ok(
+    !accountsSrc.includes('/v1/auth/password/reset-request'),
+    'the absent self-service reset route must not be called',
+  )
+  assert.ok(
+    accountsSrc.includes('/v1/admin/users/${') && accountsSrc.includes('password-reset'),
+    'the reset must target POST /v1/admin/users/{user_id}/password-reset',
+  )
+  assert.ok(
+    accountsSrc.includes('StepUpPanel') && accountsSrc.includes('needsStepUp'),
+    'the reset flow must be gated on the shared step-up pattern',
+  )
+  assert.ok(
+    !accountsSrc.includes('issuedToken'),
+    'the backend returns { ok, email } and no token, so no token may be rendered',
+  )
 })

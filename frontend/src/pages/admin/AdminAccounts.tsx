@@ -4,7 +4,8 @@ import { fmtDateTime } from '../../lib/format'
 import { useAdmin } from '../../admin/store'
 import { Modal, ConfirmDialog, useToast } from '../../admin/ui'
 import { PlusIcon } from '../../admin/icons'
-import { api } from '../../lib/api'
+import { api, ApiRequestError } from '../../lib/api'
+import { adminErrorText, needsStepUp, StepUpGateHint, StepUpPanel, useStepUpWindow } from '../../components/StepUp'
 import type { AdminAccount, AdminRole, AdminStatus } from '../../admin/types'
 
 const ROLES: AdminRole[] = ['super_admin', 'admin', 'organizer', 'viewer']
@@ -17,34 +18,59 @@ export default function AdminAccounts() {
   const [editing, setEditing] = useState<AdminAccount | null>(null)
   const [revoking, setRevoking] = useState<AdminAccount | null>(null)
   const [resetFor, setResetFor] = useState<AdminAccount | null>(null)
-  const [issuedToken, setIssuedToken] = useState<string | null>(null)
-  const [deliveredOutOfBand, setDeliveredOutOfBand] = useState<AdminAccount | null>(null)
+  // A-2: the self-service reset-request route under /v1/auth/password does
+  // not exist in the backend (routers/auth.py ships self-service reset
+  // disabled). The real operation is the step-up-protected POST
+  // /v1/admin/users/{user_id}/password-reset (routers/admin.py): body
+  // { password } (12..200 chars), response { ok: true, email }. The backend
+  // never returns a token, so nothing is rendered as one.
+  const [stepUpUntil, setStepUpUntil] = useState<number | null>(null)
+  const { nowMs, elevated } = useStepUpWindow(stepUpUntil)
+  const [resetPassword, setResetPassword] = useState('')
+  const [resetBusy, setResetBusy] = useState(false)
+  const [resetError, setResetError] = useState<string | null>(null)
+  const [resetDone, setResetDone] = useState<{ email: string } | null>(null)
+
+  function openReset(acct: AdminAccount) {
+    setResetPassword('')
+    setResetError(null)
+    setResetFor(acct)
+  }
+
+  function closeReset() {
+    setResetFor(null)
+    setResetPassword('')
+    setResetError(null)
+  }
 
   async function issueReset(acct: AdminAccount) {
-    setResetFor(acct)
+    if (!elevated || resetPassword.length < 12) return
+    setResetBusy(true)
+    setResetError(null)
     try {
-      const result = await api<{ ok: boolean; token?: string }>('/v1/auth/password/reset-request', {
+      const result = await api<{ ok: boolean; email: string }>(`/v1/admin/users/${acct.id}/password-reset`, {
         method: 'POST',
-        body: { email: acct.email },
+        body: { password: resetPassword },
       })
-      if (result?.token) {
-        setIssuedToken(result.token)
-        toast.push({ kind: 'info', title: 'Reset requested', body: 'Single-use token shown once. Hand it to the admin securely.' })
-      } else {
-        // The API accepted the request but did not return the token: it is
-        // delivered out of band. Never render a locally fabricated value in a
-        // security-sensitive flow - the server has never seen it.
-        setResetFor(null)
-        setDeliveredOutOfBand(acct)
-        toast.push({ kind: 'info', title: 'Reset requested', body: 'The platform delivered the one-time token out of band.' })
-      }
-    } catch {
       setResetFor(null)
+      setResetPassword('')
+      setResetDone({ email: result.email || acct.email })
       toast.push({
-        kind: 'critical',
-        title: 'Reset request failed',
-        body: 'The platform API did not accept the request. No token was issued; try again.',
+        kind: 'success',
+        title: 'Password reset issued',
+        body: `New password set for ${acct.email}; all sessions were revoked. Deliver it securely.`,
       })
+    } catch (err) {
+      // Step-up windows lapse server-side (ADMIN_STEP_UP_REQUIRED): reset the
+      // confirmation so the panel re-asks, and surface the server's own message.
+      if (needsStepUp(err)) setStepUpUntil(null)
+      setResetError(
+        err instanceof ApiRequestError
+          ? adminErrorText(err)
+          : 'The platform API could not be reached. No password was changed; try again.',
+      )
+    } finally {
+      setResetBusy(false)
     }
   }
 
@@ -63,7 +89,14 @@ export default function AdminAccounts() {
         <Button variant="primary" onClick={() => setAdding(true)}><PlusIcon size={15} /> Register admin</Button>
       </div>
 
-      <Panel title="Administrators">
+      <StepUpPanel
+        stepUpUntil={stepUpUntil}
+        onStepUp={setStepUpUntil}
+        nowMs={nowMs}
+        note="Admin password resets are step-up protected: confirm your own admin password here, then set the new password from the account row."
+      />
+
+      <Panel title="Administrators" actions={!elevated ? <StepUpGateHint /> : undefined}>
         <div className="table-scroll">
           <table className="table">
             <caption className="sr-only">Admin accounts</caption>
@@ -79,7 +112,14 @@ export default function AdminAccounts() {
                   <td>{a.resetRequired ? <Chip tone="warn">change required</Chip> : <span className="muted small">-</span>}</td>
                   <td><span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
                     <Button size="sm" onClick={() => setEditing(a)}>Edit</Button>
-                    <Button size="sm" onClick={() => issueReset(a)}>Reset password</Button>
+                    <Button
+                      size="sm"
+                      disabled={!elevated}
+                      title={!elevated ? 'Requires identity confirmation above' : undefined}
+                      onClick={() => openReset(a)}
+                    >
+                      Reset password
+                    </Button>
                     {a.status !== 'revoked' && <Button size="sm" variant="danger" onClick={() => setRevoking(a)}>Revoke</Button>}
                   </span></td>
                 </tr>
@@ -119,28 +159,61 @@ export default function AdminAccounts() {
       {editing && <AdminForm initial={editing} onClose={() => setEditing(null)} onSubmit={(data) => { updateAdmin(editing.id, data); toast.push({ kind: 'success', title: 'Admin updated' }); setEditing(null) }} />}
       {revoking && <ConfirmDialog title="Revoke admin access" danger confirmLabel="Revoke" message={`Revoke ${revoking.name}? Sessions are terminated and the account can no longer access administration. Recorded in the activity log.`} onCancel={() => setRevoking(null)} onConfirm={() => { revokeAdmin(revoking.id, 'admin'); toast.push({ kind: 'warning', title: 'Access revoked', body: revoking.name }); setRevoking(null) }} />}
 
-      {resetFor && issuedToken && (
-        <Modal title="Password reset token" onClose={() => { setResetFor(null); setIssuedToken(null) }} actions={<Button onClick={() => { setResetFor(null); setIssuedToken(null) }}>Done</Button>}>
-          <p className="muted small" style={{ marginTop: 0 }}>No email is sent. This demo console has no self-service reset page: hand nothing to the account holder; instead ask another authorized admin to reset this password via the step-up-protected admin operation (POST /v1/admin/users/&#123;id&#125;/password-reset). The token below is simulated demo data only.</p>
-          <div className="panel-2" style={{ padding: 12 }}>
-            <span className="overline">One-time token</span>
-            <div className="mono" style={{ fontSize: 18, wordBreak: 'break-all', marginTop: 6, color: 'var(--signal)' }}>{issuedToken}</div>
-            <div className="muted small mono" style={{ marginTop: 6 }}>account id: {resetFor.id}</div>
-          </div>
-          <p className="muted small">No reset link: ask another authorized admin to reset this password via the step-up-protected admin operation.</p>
+      {resetFor && (
+        <Modal
+          title={`Reset password — ${resetFor.name}`}
+          onClose={closeReset}
+          actions={
+            <>
+              <Button onClick={closeReset}>Cancel</Button>
+              <Button variant="primary" disabled={resetBusy || resetPassword.length < 12} onClick={() => void issueReset(resetFor)}>
+                {resetBusy ? 'Setting password' : 'Set new password'}
+              </Button>
+            </>
+          }
+        >
+          <p className="muted small" style={{ marginTop: 0 }}>
+            No email is sent and no token is issued: this calls the step-up-protected admin operation
+            (POST /v1/admin/users/&#123;id&#125;/password-reset) and sets the password entered below as the account's
+            credential.
+          </p>
+          <Field label="New password (min 12 characters)" htmlFor="adm-reset-password" required>
+            <input
+              id="adm-reset-password"
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              minLength={12}
+              maxLength={200}
+              value={resetPassword}
+              onChange={(e) => setResetPassword(e.target.value)}
+            />
+          </Field>
+          {resetError && <div className="field-error" role="alert">{resetError}</div>}
+          <p className="muted small">
+            On success the backend revokes the account's active sessions and refresh tokens and records the reset in
+            the audit trail. Deliver the new password in person or through an organization-approved authenticated
+            channel - never email or a public/team chat.
+          </p>
+          <div className="muted small mono" style={{ marginTop: 6 }}>account id: {resetFor.id}</div>
         </Modal>
       )}
 
-      {deliveredOutOfBand && (
+      {resetDone && (
         <Modal
-          title="Reset requested"
-          onClose={() => setDeliveredOutOfBand(null)}
-          actions={<Button onClick={() => setDeliveredOutOfBand(null)}>Done</Button>}
+          title="Password reset issued"
+          onClose={() => setResetDone(null)}
+          actions={<Button onClick={() => setResetDone(null)}>Done</Button>}
         >
           <p className="muted small" style={{ marginTop: 0 }}>
-            A password reset was requested for {deliveredOutOfBand.name} ({deliveredOutOfBand.email}). The platform
-            delivered the single-use token out of band; this console never displays or fabricates it. A password
-            change is forced after the reset is completed.
+            A new password was set for {resetDone.email} via the step-up-protected admin operation
+            (POST /v1/admin/users/&#123;id&#125;/password-reset). The backend returned no token: the password you
+            entered is the credential, so it is deliberately never displayed here. All of the account's sessions and
+            refresh tokens were revoked and the reset was recorded in the audit trail.
+          </p>
+          <p className="muted small">
+            Hand the new password to the account holder in person or through an organization-approved authenticated
+            one-to-one channel, never in email or a public/team chat.
           </p>
         </Modal>
       )}
