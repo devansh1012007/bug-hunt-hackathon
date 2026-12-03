@@ -44,7 +44,8 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       # One cached virtualenv shared by every backend job (quality, each test
       # shard, e2e). The key tracks the requirements files, so the install runs
-      # once per requirements change instead of eight times per pipeline.
+      # once per requirements change instead of ten times per pipeline
+      # (backend quality + the 8 shard runners + backend e2e each restore it).
       - name: Cache backend virtualenv
         id: backend-venv
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0 (actions/cache)
@@ -448,8 +449,8 @@ jobs:
 
   # --------------------------------------------------------- source hygiene ----
   # Em dashes are banned in frontend UI copy (design-system rule).
-  # The placeholder ban covers platform code only: the challenge-app is a
-  # separate vendor product (Papyrus) and keeps its own documented TODO.
+  # The placeholder ban covers platform code only: the challenge app is
+  # participant-facing challenge material, not platform code.
   source-hygiene:
     name: Source hygiene (frontend em dash ban, placeholder ban)
     runs-on: ubuntu-latest

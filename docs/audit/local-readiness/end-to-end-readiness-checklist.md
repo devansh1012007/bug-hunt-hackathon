@@ -40,7 +40,7 @@ Concrete checklist for a full local run from clean checkout to results published
 
 ## 6. Verify E2E (the "results published" run)
 
-- [ ] `env -u PYTHONPATH python3 scripts/e2e_journey.py` → expect `46/46 checks passed`, exit 0. The journey itself drives the event to released results (stage end → evaluate → release), leaderboard visible, audit chain intact, CSV export, dispute filed and resolved.
+- [ ] `env -u PYTHONPATH python3 scripts/e2e_journey.py` → expect `96/96 checks passed`, exit 0. The journey prints 96 checks (46 v1-loop plus 50 four-level; the CI job display name is retained verbatim for branch-protection stability) and drives the event to released results (stage end → evaluate → release), leaderboard visible, audit chain intact, CSV export, dispute filed and resolved, plus the four-level flow (repo lock, level gates, L1-L4 submissions, artifacts).
 - [ ] Optional: backend pytest `cd backend && env -u PYTHONPATH .venv/bin/python -m pytest tests/ -q` (conftest bootstraps `bughunt_test` on the same cluster; do NOT set `TEST_DB=bughunt`).
 
 ## 7. Optional extras

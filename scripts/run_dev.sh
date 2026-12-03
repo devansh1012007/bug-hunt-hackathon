@@ -40,6 +40,24 @@ mkdir -p "$REPO_ROOT/logs"
 (cd "$REPO_ROOT/backend" && nohup env -u PYTHONPATH "$PYTHON" worker.py > "$REPO_ROOT/logs/worker.log" 2>&1 &)
 
 sleep 2
-curl -s http://127.0.0.1:8100/health | head -c 400; echo
+# AUD-034: bounded health wait, mirroring the CI "Wait for API health" loop in
+# .github/workflows/ci.yml (~30 attempts x 1 s). curl -fsS fails on HTTP errors
+# and empty replies, so the loop cannot be fooled by a half-open port; on
+# timeout the script exits non-zero instead of reporting success (the old
+# `curl | head` pipeline masked the exit status behind head's).
+api_healthy=0
+for i in $(seq 1 30); do
+  if curl -fsS http://127.0.0.1:8100/health >/dev/null 2>&1; then
+    api_healthy=1
+    curl -fsS http://127.0.0.1:8100/health; echo
+    break
+  fi
+  sleep 1
+done
+if [ "$api_healthy" -ne 1 ]; then
+  echo "API did not become healthy after 30s; inspect logs/api.log and logs/worker.log" >&2
+  tail -n 50 "$REPO_ROOT/logs/api.log" >&2 || true
+  exit 1
+fi
 echo "API: http://127.0.0.1:8100  (logs: logs/api.log, logs/worker.log)"
 echo "Evaluator/GT process: worker.py (evaluator_worker.py alias) - holds the gt credential"

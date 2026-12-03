@@ -59,7 +59,7 @@ cd backend && .venv/bin/python seed.py --reset
 # 5. API + worker + frontend
 cd backend && .venv/bin/python -m uvicorn app.main:app --port 8100 &
 cd backend && .venv/bin/python worker.py &
-cd frontend && npm install && npm run dev   # proxies /v1 to :8100
+cd frontend && npm ci && npm run dev        # proxies /v1 to :8100
 ```
 
 Verification: `scripts/e2e_journey.py` and `scripts/four_level_journey.py`
@@ -72,7 +72,7 @@ is not execution.
 
 Demo accounts (dev only, password `Dev-only!Passw0rd!`): `organizer@`,
 `reviewer1@`, `p1.team1@` ... `example.com`. The Marina challenge app runs
-with `cd challenge-app && npm install && npm start` (port 4173).
+with `cd challenge-app && npm ci && npm start` (port 4173).
 Compare the Node and FastAPI Marina variants with `python3 scripts/check_challenge_parity.py`, which replays one fixed scenario against both apps on separate loopback ports with temporary databases.
 
 ## Supervised deployment (Docker Compose or systemd)

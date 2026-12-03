@@ -6,7 +6,7 @@ Ownership note: the CI workflow is owned by the orchestrator track. This documen
 
 Deployment reality (verified 2026-11-28 from the repository only):
 
-- The workflow file exists and defines seven logical jobs. Eight of them are the separate runner jobs expanded from the `backend-test-shards` matrix, so fourteen runners appear on a GitHub Actions run.
+- The workflow file exists and defines nine logical jobs. Eight of the sixteen runner runs are the separate runners expanded from the `backend-test-shards` matrix (8 shards), so sixteen runners appear on a GitHub Actions run.
 - Upstream `main` run [#95](https://github.com/architgore050/bug-hunt-hackathon/actions/runs/46141529709) completed successfully on commit `05796da64df844e8156dea4ad2b740397dd4e4b8` across the previous six-job workflow. That is not evidence that the sharded workflow or this branch is green; the exact commit's run must be checked.
 - The job list below matches the committed file. A remote run is not implied by the job definitions.
 
@@ -53,9 +53,17 @@ PostgreSQL 17 service on port 5433, the shared `scripts/ci_bootstrap_db.sh` for 
 
 Node 22: `npm ci`, `npm audit --audit-level=high`, `npm run lint`, `npm test` and `npm run build` (`tsc -b && vite build`) in `frontend/`.
 
-### Job 7: source-hygiene
+### Job 7: option-b-tests
 
-Greps for em dashes in frontend source and for TODO/Lorem/XXX in platform code. The placeholder ban deliberately excludes the challenge-app vendor product, which keeps its documented TODO.
+Runs the Option B (FastAPI) challenge test suite on Python 3.12: `pip install -r challenge-app-option-b/requirements.txt`, then `python -m pytest -q` from `challenge-app-option-b/`.
+
+### Job 8: challenge-parity
+
+One fixed HTTP scenario replayed against Option A (Node) and Option B (FastAPI) on separate loopback ports with separate temporary databases. Node 22 + Python 3.12; installs the Option B dependencies (`pip install -r challenge-app-option-b/requirements.txt`) and the Option A dependencies (`npm ci --prefix challenge-app`), then runs `scripts/check_challenge_parity.py`.
+
+### Job 9: source-hygiene
+
+Greps for em dashes in frontend source and for TODO/Lorem/XXX in platform code. The placeholder ban deliberately excludes the challenge app, which is participant-facing challenge material, not platform code.
 
 ### E2E journey gate
 
@@ -69,7 +77,7 @@ Actions are pinned to full commit SHAs with version comments, matching `ci.yml`:
 
 ## 2. Secrets needed
 
-- No repository secrets are required by the seven required jobs or the advisory CodeQL workflow. The secret scan and CodeQL read the automatically provided `GITHUB_TOKEN`; backend test shards use the conftest-provided test secret and dev role credentials scoped to their own throwaway service database; frontend jobs need nothing.
+- No repository secrets are required by the nine required jobs or the advisory CodeQL workflow. The secret scan and CodeQL read the automatically provided `GITHUB_TOKEN`; backend test shards use the conftest-provided test secret and dev role credentials scoped to their own throwaway service database; frontend jobs need nothing.
 - If deployment automation is added later (image build/push, Pages deploy, SSH to the VM), introduce exactly the tokens those steps need (`GH_TOKEN`/deploy key, Cloudflare API token, registry credentials) as GitHub Actions secrets, least-privilege, and never echo them.
 - Secret hygiene (SEC-04 area): no production JWT secret in CI; the production `JWT_SECRET` lives only in the VM env file.
 
@@ -85,11 +93,11 @@ Actions are pinned to full commit SHAs with version comments, matching `ci.yml`:
 The first real CI run MUST be verified on GitHub, not assumed from the committed workflow:
 
 1. `.github/workflows/ci.yml` is committed; on any change to it, observe the next Actions run on the exact commit.
-2. Open the Actions tab; all seven logical jobs must be green on the actual runner (Ubuntu-latest). Confirm that fourteen runner jobs appear: eight shard runners plus secret scan, backend quality, coverage gate, e2e, frontend quality and source hygiene.
+2. Open the Actions tab; all nine logical jobs must be green on the actual runner (Ubuntu-latest). Confirm that sixteen runner jobs appear: eight shard runners plus secret scan, backend quality, coverage gate, e2e, frontend quality, Challenge Option B (FastAPI pytest), Challenge A/B parity (fixed HTTP scenario) and source hygiene.
    - Common first-run failures to expect and fix: service-container health timing, Node/Python version mismatches, linter strictness differences, missing `psql` in the backend jobs, coverage artifacts not uploaded or not combining.
 3. Record the green run URL and date in the readiness evidence alongside `runbooks`.
    - The master docs' rule applies: the live event must never be the first full run of any pipeline.
-4. Branch protection: once green, require all seven logical jobs (secret scan, backend quality, the eight backend test shards, the backend coverage gate, backend e2e, frontend quality and source hygiene) before merging to main, so the event branch cannot regress silently. The sharded runners are separate check names; the coverage gate keeps the original backend tests check name. Do not add the three advisory `CodeQL (advisory) / Analyze (...)` checks to the required list.
+4. Branch protection: once green, require all nine logical jobs (secret scan, backend quality, the eight backend test shards, the backend coverage gate, backend e2e, frontend quality, Challenge Option B (FastAPI pytest), Challenge A/B parity (fixed HTTP scenario) and source hygiene) before merging to main, so the event branch cannot regress silently. The sharded runners are separate check names; the coverage gate keeps the original backend tests check name. Do not add the three advisory `CodeQL (advisory) / Analyze (...)` checks to the required list.
 
 ## 5. Release flow (manual, documented)
 

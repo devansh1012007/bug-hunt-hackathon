@@ -29,7 +29,7 @@ AUD-013 single `jwt_secret` keys all five token/hash families with no re-key pat
 
 ## P3 — minor
 
-AUD-031 dead exports (`fetchRepoTree` at `api-levels.ts:333` has no callers; `PreFlightCheck` default export unused); AUD-032 stale "migration 0016" comments (`workspace_submissions.py:26`, `seed.py:420` — no 0016 exists, it was renumbered 0011); AUD-033 `scripts/load_test.py:11` docstring claims it appends to `docs/LOAD_TEST_REPORT.md` but the script never writes it (re-verified); AUD-034 `scripts/run_dev.sh:43` health-check exit status comes from `head`; AUD-035 README says `npm install` where CI pins `npm ci` (`README.md:62`); AUD-037 Results/Leaderboard empty-state copy still points participants at a "Lobby" that no longer exists; AUD-041 (adopted; F-H-04/06/F-J-12) event flag plaintexts (dev seed flag + sidequest plaintexts) are committed — regenerate all flags at packaging time and keep real event flags out of the repo.
+AUD-031 dead exports (`fetchRepoTree` at `api-levels.ts:333` has no callers; `PreFlightCheck` default export unused); AUD-032 stale "migration 0016" comments (`workspace_submissions.py:26`, `seed.py:616` — no 0016 exists; the v3.6 files were renumbered to 0017/0018); AUD-033 `scripts/load_test.py:11` docstring claims it appends to `docs/LOAD_TEST_REPORT.md` but the script never writes it (re-verified); AUD-034 `scripts/run_dev.sh:43` health-check exit status comes from `head`; AUD-035 README says `npm install` where CI pins `npm ci` (`README.md:62`); AUD-037 Results/Leaderboard empty-state copy still points participants at a "Lobby" that no longer exists; AUD-041 (adopted; F-H-04/06/F-J-12) event flag plaintexts (dev seed flag + sidequest plaintexts) are committed — regenerate all flags at packaging time and keep real event flags out of the repo.
 
 ## Closed this round (removed from the open lists; landing evidence)
 
@@ -38,7 +38,7 @@ AUD-031 dead exports (`fetchRepoTree` at `api-levels.ts:333` has no callers; `Pr
 | AUD-001 | Fake reset twin replaced by the real `/v1/auth/password/reset` (page now API-backed) plus admin-issued reset `POST /admin/users/{id}/password-reset` (`admin.py:1331`) |
 | AUD-002 | Level evaluator now creates award claims with exactly-once UNIQUE (`evaluator_level.py`) and `apply_review_outcome` pays every claimed unit — accepted L3/L4 artifacts score |
 | AUD-005 | `duplicate` is now a terminal mapped state on both reviewer and evaluator paths (REM-012 mapping, REM-007 branch in `evaluator.py`) |
-| AUD-010 | `scripts/four_level_journey.py` + extended `scripts/e2e_journey.py` wired into CI ("Backend e2e journey (46 checks)" green; PR #82 merged as `f7129e0`) |
+| AUD-010 | `scripts/four_level_journey.py` + extended `scripts/e2e_journey.py` wired into CI ("Backend e2e journey (46 checks)" green; PR #82 merged as `f7129e0`; the combined journey now executes 96 checks — 46 v1-loop plus 50 four-level — and the CI job display name keeps the historical "46" string verbatim because it is the branch-protection required check) |
 | AUD-011 | `_is_dev_reset_target()` guard refuses destructive reset on non-dev databases (`seed.py:384`, commit `9988ba3`) |
 | AUD-012 | Access token no longer persisted: tokenless `BroadcastChannel` signal + HttpOnly cookie refresh (`api.ts:92-98`) |
 | AUD-014 | Refresh rate limit + row lock + reuse-revocation audit row (F-A-12; `auth.py:305,348`) |

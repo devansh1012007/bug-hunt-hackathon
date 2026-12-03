@@ -42,7 +42,7 @@ None beyond PostgreSQL. No Redis, no runner VM, no email, no Docker locally (CI 
 4. Seed: `python scripts/build_marina_challenge.py --flags-only` (once per checkout; generates the untracked packaging-time flag manifests) then `cd backend && .venv/bin/python seed.py --reset` which applies the Fall Back event preset (6 Dec 2026), staff + 9 participants in 2 teams, two challenge versions (papyrus from `challenge-app/` via PARTICIPANT_FILES.json, marina from `challenge-app-option-b/`), GT from `organizer/gt-manifest.json` + FLAG-1 and sidequest flags from the untracked manifests `organizer/flag-1-plaintext.json` and `organizer/sidequest-plaintext.json` (never committed); prints dev credentials (password `Dev-only!Passw0rd!`).
 5. API + worker + frontend: uvicorn 8100 (background), worker.py (background), `npm install && npm run dev` (5173, proxying /v1 to 8100).
 
-Verification: `scripts/e2e_journey.py` (46 checks; expects running API+worker+seeded DB; organizer lifecycle → participant submissions with idempotency/cooldown → reviewer queue → flags → release → results/leaderboard/audit chain/CSV export → dispute). Demo accounts `organizer@`, `reviewer1@`, `p1.team1@`.. `example.com`. Marina optional on 4173.
+Verification: `scripts/e2e_journey.py` (96 checks — 46 v1-loop plus 50 four-level; the CI job display name is retained verbatim for branch-protection stability; expects running API+worker+seeded DB; organizer lifecycle → participant submissions with idempotency/cooldown → reviewer queue → flags → release → results/leaderboard/audit chain/CSV export → dispute → four-level repo lock/gates/L1-L4). Demo accounts `organizer@`, `reviewer1@`, `p1.team1@`.. `example.com`. Marina optional on 4173.
 
 ## 6. CI recipe (reference for a headless local run)
 
