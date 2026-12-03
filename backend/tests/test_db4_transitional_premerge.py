@@ -65,11 +65,16 @@ def _event_scoped_keys_present() -> bool:
 
     try:
         with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+            # F-029: each conname is qualified with its table (conrelid), so a
+            # same-named constraint on any other relation cannot satisfy the gate.
             cur.execute(
-                "SELECT count(*) = 3 FROM pg_constraint WHERE conname IN ("
-                "'ux_participant_pointers_event_user',"
-                "'ux_participant_progress_event_user_level',"
-                "'ux_level_drafts_event_author_level')"
+                "SELECT count(*) = 3 FROM pg_constraint WHERE ("
+                "conname = 'ux_participant_pointers_event_user' "
+                "AND conrelid = 'app.participant_pointers'::regclass) OR ("
+                "conname = 'ux_participant_progress_event_user_level' "
+                "AND conrelid = 'app.participant_progress'::regclass) OR ("
+                "conname = 'ux_level_drafts_event_author_level' "
+                "AND conrelid = 'app.level_drafts'::regclass)"
             )
             return bool(cur.fetchone()[0])
     except (psycopg.OperationalError, OSError):  # DB unreachable: treat as old keys

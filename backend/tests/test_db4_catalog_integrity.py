@@ -414,6 +414,80 @@ def test_invalid_insert_matrix_referenced_worker_delete_is_blocked(_pg):
         assert cur.fetchone()[0] == 1, "RESTRICT must leave the referenced worker in place"
 
 
+def test_invalid_insert_matrix_referenced_parent_deletes_are_blocked(_pg):
+    """F-030: ON DELETE RESTRICT behavioral proof for the remaining 0029 FKs
+    (with the worker leg re-proven in the same combined shape): deleting the
+    REFERENCED parent row raises the FK violation and the parent survives it.
+
+    * fk_gt_revisions_challenge_version: DELETE the app.challenge_versions row
+      a gt.gt_revisions row references.
+    * fk_execution_leases_worker: DELETE the execution_workers row an
+      execution_leases row references.
+    * fk_execution_results_lease: DELETE the execution_leases row an
+      execution_results row references.
+    """
+    with _pg.cursor() as cur:
+        parents = _insert_matrix_parents(cur)
+
+        # leg 1: gt.gt_revisions -> app.challenge_versions
+        cur.execute(
+            "INSERT INTO gt.gt_revisions (id, challenge_version_id, revision_no, reason, payload) "
+            "VALUES (%s, %s, 3, 'db4 matrix delete-block', '{}'::jsonb)",
+            (uuid.uuid4(), parents["challenge_version"]),
+        )
+        cur.execute("SAVEPOINT db4_delete_version")
+        with pytest.raises(psycopg.errors.ForeignKeyViolation) as excinfo:
+            cur.execute("DELETE FROM app.challenge_versions WHERE id = %s", (parents["challenge_version"],))
+        assert excinfo.value.diag.constraint_name == "fk_gt_revisions_challenge_version"
+        cur.execute("ROLLBACK TO SAVEPOINT db4_delete_version")
+        cur.execute("SELECT count(*) FROM app.challenge_versions WHERE id = %s", (parents["challenge_version"],))
+        assert cur.fetchone()[0] == 1, "RESTRICT must leave the referenced challenge version in place"
+
+        # leg 2: app.execution_leases -> app.execution_workers
+        worker = f"db4-matrix-worker-{uuid.uuid4().hex[:12]}"
+        cur.execute("INSERT INTO app.execution_workers (worker_id, vm_role) VALUES (%s, 'fallback')", (worker,))
+        cur.execute(
+            "INSERT INTO app.execution_leases "
+            "(lease_id, job_id, attempt_number, nonce, worker_id, state, lease_expires_at) "
+            "VALUES (%s, %s, 3, 'db4 matrix', %s, 'active', now() + interval '1 hour')",
+            (uuid.uuid4(), parents["job"], worker),
+        )
+        cur.execute("SAVEPOINT db4_delete_worker")
+        with pytest.raises(psycopg.errors.ForeignKeyViolation) as excinfo:
+            cur.execute("DELETE FROM app.execution_workers WHERE worker_id = %s", (worker,))
+        assert excinfo.value.diag.constraint_name == "fk_execution_leases_worker"
+        cur.execute("ROLLBACK TO SAVEPOINT db4_delete_worker")
+        cur.execute("SELECT count(*) FROM app.execution_workers WHERE worker_id = %s", (worker,))
+        assert cur.fetchone()[0] == 1, "RESTRICT must leave the referenced worker in place"
+
+        # leg 3: app.execution_results -> app.execution_leases (its own job:
+        # uq_execution_leases_one_active permits only ONE active lease per job)
+        cur.execute(
+            "INSERT INTO app.execution_jobs (job_id, event_id, task_type, priority_class) "
+            "VALUES (%s, %s, 'official_deterministic', 'P0_CORE') RETURNING job_id",
+            (uuid.uuid4(), parents["event"]),
+        )
+        second_job = cur.fetchone()[0]
+        lease = uuid.uuid4()
+        cur.execute(
+            "INSERT INTO app.execution_leases "
+            "(lease_id, job_id, attempt_number, nonce, worker_id, state, lease_expires_at) "
+            "VALUES (%s, %s, 1, 'db4 matrix', NULL, 'active', now() + interval '1 hour')",
+            (lease, second_job),
+        )
+        cur.execute(
+            "INSERT INTO app.execution_results (result_id, job_id, attempt_number, lease_id) VALUES (%s, %s, 1, %s)",
+            (uuid.uuid4(), second_job, lease),
+        )
+        cur.execute("SAVEPOINT db4_delete_lease")
+        with pytest.raises(psycopg.errors.ForeignKeyViolation) as excinfo:
+            cur.execute("DELETE FROM app.execution_leases WHERE lease_id = %s", (lease,))
+        assert excinfo.value.diag.constraint_name == "fk_execution_results_lease"
+        cur.execute("ROLLBACK TO SAVEPOINT db4_delete_lease")
+        cur.execute("SELECT count(*) FROM app.execution_leases WHERE lease_id = %s", (lease,))
+        assert cur.fetchone()[0] == 1, "RESTRICT must leave the referenced lease in place"
+
+
 # --- 3. migration-chain bootstrap proof ----------------------------------------
 
 
@@ -629,5 +703,102 @@ def test_pre_db4_upgrade_probe_fails_closed_then_applies_0029(_test_db):
         with psycopg.connect(PROBE_DSN) as conn:
             with conn.cursor() as cur:
                 _assert_db4_catalog(cur)
+    finally:
+        _drop_probe_db()
+
+
+def _apply_and_record(filename: str) -> None:
+    """Apply one migration file with migrate.sh's per-file transactional
+    semantics (advisory lock, BEGIN/COMMIT, registry row) and record it in
+    app.schema_migrations: the out-of-band leg of the F-015 drift simulation,
+    standing in for a drifted upgrade database that already applied the
+    level-ticket migration before the chain was completed."""
+    lines = [
+        f"SELECT pg_advisory_lock({MIGRATE_LOCK_KEY});",
+        "BEGIN;",
+        (MIGDIR / filename).read_text(),
+        f"INSERT INTO app.schema_migrations (filename) VALUES ('{filename}');",
+        "COMMIT;",
+        f"SELECT pg_advisory_unlock({MIGRATE_LOCK_KEY});",
+    ]
+    fd, script = tempfile.mkstemp(suffix=".sql")
+    try:
+        with os.fdopen(fd, "w") as tmp:
+            tmp.write("\n".join(lines) + "\n")
+        proc = _run_psql(PROBE_DB, ["-f", script])
+        assert proc.returncode == 0, f"{filename} failed to apply out of band: {proc.stderr}"
+    finally:
+        os.unlink(script)
+
+
+@pytest.mark.timeout(300)
+def test_pre_db4_upgrade_probe_renormalizes_drifted_app_api_grants(_test_db):
+    """F-015: the full-chain upgrade path re-normalizes a drifted app_api grant
+    surface back to the DML quartet on app.level_ticket_results.
+
+    Runner privileges: same as the fail-closed probe above (own throwaway
+    bughunt_upgrade_probe database, migrate.sh as the pgadmin owner role,
+    cluster-level roles pre-created by the bootstrap).
+
+    Lifecycle: throwaway DB -> apply the pre-DB-4 cutoff chain (which already
+    includes 0024_app_api_grant_normalize, so the cutoff-era tables are
+    normalized) -> apply 0026 out of band and record it (the drifted database
+    has already applied the level-ticket migration; migrate.sh will skip it)
+    -> drift the grants the way the original GRANT-ALL era 0026 left them:
+    ALL PRIVILEGES on app.level_ticket_results to app_api, plus ALL on every
+    table in schema app (the drifted-upgrade-database shape) -> prove the
+    drift holds (app_api CAN TRUNCATE the table) -> run the full-chain
+    migrate.sh, which applies 0029 whose REVOKE TRUNCATE, REFERENCES, TRIGGER
+    must strip the excess even though 0026 never re-runs here -> app_api's
+    effective privileges on the table are DML-only by has_table_privilege ->
+    drop it (finally).
+
+    0024 is the fresh-chain normalizer (test_seed_reset_safety pins the end
+    state on the shared test database); this probe pins the upgrade-path
+    half of the pair: 0029's belt-and-braces REVOKE firing over a real drift.
+    """
+    table = "app.level_ticket_results"
+    try:
+        _drop_probe_db()
+        _create_probe_db()
+        cutoff = _apply_cutoff_chain()
+        assert "0024_app_api_grant_normalize.sql" in cutoff, "the cutoff chain must include the grant normalizer"
+        _apply_and_record("0026_level_ticket_results.sql")
+
+        drift = _run_psql(
+            PROBE_DB,
+            ["-c", f"GRANT ALL PRIVILEGES ON {table} TO app_api"],
+        )
+        assert drift.returncode == 0, drift.stderr
+        schema_wide = _run_psql(
+            PROBE_DB,
+            ["-c", "GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA app TO app_api"],
+        )
+        assert schema_wide.returncode == 0, schema_wide.stderr
+
+        # the drift must actually hold before the upgrade, or the assertions
+        # below would pass vacuously
+        with psycopg.connect(PROBE_DSN) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT has_table_privilege('app_api', %s, 'TRUNCATE')", (table,))
+                assert cur.fetchone()[0] is True, "the drift precondition did not take hold"
+
+        upgraded = _run_migrate_sh()
+        assert upgraded.returncode == 0, f"migrate.sh must succeed over the drifted database: {upgraded.stderr}"
+        applied = _probe_filenames()
+        assert DB4_MIGRATION in applied, "the 0029 hardening file (with the REVOKE) must be applied by the run"
+        assert applied == [path.name for path in _migration_files()], "probe chain must equal the full tree"
+
+        with psycopg.connect(PROBE_DSN) as conn:
+            with conn.cursor() as cur:
+                for dml in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                    cur.execute("SELECT has_table_privilege('app_api', %s, %s)", (table, dml))
+                    assert cur.fetchone()[0] is True, f"app_api lost the DML privilege {dml}"
+                for excess in ("TRUNCATE", "REFERENCES", "TRIGGER"):
+                    cur.execute("SELECT has_table_privilege('app_api', %s, %s)", (table, excess))
+                    assert cur.fetchone()[0] is False, (
+                        f"app_api still holds the non-DML privilege {excess} after the full chain: "
+                        "0029's REVOKE did not re-normalize the drifted grants"
+                    )
     finally:
         _drop_probe_db()

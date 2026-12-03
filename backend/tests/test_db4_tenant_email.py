@@ -374,3 +374,130 @@ def test_challenge_commands_created_by_fk_valid_insert_ok_orphan_rejected(client
     assert "fk_challenge_commands_created_by" in str(excinfo.value), (
         "the orphan creator must be rejected by the NEW foreign key, not by any other constraint"
     )
+
+
+# --- 5. concurrent same-tenant registration convergence (F-002) -----------------
+
+
+def test_concurrent_same_tenant_registrations_converge_to_one_row(client):
+    """(F-002) N concurrent POST /v1/auth/register for the same (tenant, email)
+    converge: exactly one success (the route's declared status is 201), every
+    loser the 422 VALIDATION_ERROR "already registered" mapping, zero 500s,
+    and exactly one users row for the (tenant, email) by direct SQL count.
+
+    The registration payload carries NO tenant field: the staff account joins
+    the CALLER's tenant (require_tenant of the admin principal), so the racing
+    inserts all target the seeded tenant and ix_app_users_tenant_email is the
+    sole arbiter. The ThreadPoolExecutor + Barrier start discipline and the
+    per-thread TestClient mirror the repo's concurrency harnesses
+    (test_rate_limit_eviction.py, test_admin_5_1_followups.py). N=6 stays under
+    the register route's own per-IP limiter (10/60s), so what is under test is
+    the unique-index arbitration, not the limiter.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Lock
+
+    from fastapi.testclient import TestClient
+
+    admin_login = client.post("/v1/auth/login", json={"email": "admin@example.com", "password": "Dev-only!Passw0rd!"})
+    assert admin_login.status_code == 200, admin_login.text
+    admin = TestClient(client.app)
+    admin.headers.update({"Authorization": f"Bearer {admin_login.json()['access_token']}"})
+    admin.post("/v1/auth/step-up", json={"password": "Dev-only!Passw0rd!"}).raise_for_status()
+
+    email = f"wave3.race.{uuid.uuid4().hex[:10]}@example.com"
+    payload = {"email": email, "name": "Wave 3 Race Registration", "role": "reviewer", "password": PW}
+    token = admin.headers["Authorization"]
+    n = 6
+    start = Barrier(n)
+    results: list[tuple[int, dict]] = []
+    lock = Lock()
+
+    def worker() -> None:
+        c = TestClient(client.app)
+        c.headers.update({"Authorization": token})
+        start.wait(timeout=10)
+        r = c.post("/v1/auth/register", json=payload)
+        with lock:
+            results.append((r.status_code, r.json()))
+
+    with ThreadPoolExecutor(max_workers=n) as pool:
+        futures = [pool.submit(worker) for _ in range(n)]
+        for future in futures:
+            future.result(timeout=60)
+
+    assert len(results) == n, results
+    codes = [code for code, _ in results]
+    assert codes.count(201) == 1, results
+    assert set(codes) <= {201, 422}, results
+    losers = [body for code, body in results if code == 422]
+    assert len(losers) == n - 1
+    for body in losers:
+        assert body["error"]["code"] == "VALIDATION_ERROR", body
+        assert "already registered" in body["error"]["details"]["email"], body
+    assert all(code < 500 for code, _ in results), results
+
+    seed_tenant = _scalar("SELECT tenant_id FROM app.users WHERE email = 'admin@example.com'", {})
+    assert (
+        _scalar(
+            "SELECT count(*) FROM app.users WHERE email = :e AND tenant_id = CAST(:t AS uuid)",
+            {"e": email, "t": seed_tenant},
+        )
+        == 1
+    ), "the database must hold exactly one row for the raced (tenant, email)"
+
+
+# --- 6. the login rate-limit key is tenant-invariant (F-014, DECISIONS D-6) -----
+
+
+def test_login_rate_limit_bucket_is_tenant_invariant(client):
+    """(F-014, DECISIONS D-6) The login rate-limit key is deliberately GLOBAL
+    per email (login-u:{email}): alternating failed logins WITH and WITHOUT
+    tenant slug spellings consume ONE shared 10-per-60s budget, so once the
+    budget is exhausted every further attempt - with any tenant field or none -
+    trips the same limited outcome, and the bucket registry holds exactly ONE
+    key for the email (no tenant-qualified variants) whose hit count reflects
+    the total consumed across the tenant spellings."""
+    from app import deps
+
+    email = "reviewer1@example.com"
+    _, other_slug = _create_tenant("wave3-rlimit")
+    seeded_slug = _scalar(
+        "SELECT t.slug FROM app.tenants t JOIN app.users u ON u.tenant_id = t.id WHERE u.email = :e",
+        {"e": email},
+    )
+    variants = [None, seeded_slug, other_slug]
+    wrong_password = "not-the-right-password-xyz"
+    messages = set()
+
+    def attempt(tenant: str | None):
+        body = {"email": email, "password": wrong_password}
+        if tenant is not None:
+            body["tenant"] = tenant
+        return client.post("/v1/auth/login", json=body)
+
+    # the 10-per-60s budget is consumed by all tenant spellings together
+    for index in range(10):
+        r = attempt(variants[index % 3])
+        assert r.status_code == 401, r.text
+        err = r.json()["error"]
+        assert err["code"] == "AUTH_INVALID_CREDENTIALS", err
+        messages.add(err["message"])
+    assert len(messages) == 1, "every tenant spelling of the failed login must serve the same generic response"
+
+    # exhausted: every further attempt, with or without any tenant field, is limited
+    for variant in variants:
+        limited = attempt(variant)
+        assert limited.status_code == 429, limited.text
+        err = limited.json()["error"]
+        assert err["code"] == "AUTH_RATE_LIMITED", err
+        assert 1 <= int(err["details"]["retry_after_s"]) <= 60, err
+
+    # the registry: one bare-email key, no tenant-qualified variants, holding
+    # the full ten hits accumulated across the tenant spellings
+    login_keys = sorted(k for k in deps._bucket if k.startswith("login-u:"))
+    assert login_keys == [f"login-u:{email}"], (
+        "the login-u bucket must be keyed by the bare email only: a tenant-qualified variant would "
+        "split the brute-force budget per named tenant (DECISIONS.md D-6 forbids exactly that)"
+    )
+    assert len(deps._bucket[f"login-u:{email}"]) == 10

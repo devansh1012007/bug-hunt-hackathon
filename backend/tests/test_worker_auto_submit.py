@@ -31,22 +31,30 @@ def auto_case(seeded_db):
 
 def _prepare_level(case: dict, level_no: int, *, lock: bool, draft: dict | None = None) -> dict:
     with app_session() as session:
+        # The stage is expired (and its status activated) BEFORE the handcrafted
+        # dict is captured: since the F-001 per-user-window fix,
+        # _auto_submit_one honors the stage's own deadline (early-close aware,
+        # plus grace), so the deadline auto-submit harness must feed it a stage
+        # whose window has closed. ended_at is part of the same stage contract
+        # (it feeds the early-close-aware effective deadline).
+        session.execute(
+            text(
+                "UPDATE app.stages SET status = 'active', results_published_at = NULL, "
+                "ends_at = now() - interval '1 hour' "
+                "WHERE event_id = CAST(:event AS uuid) AND kind = 'level' AND ordinal = :level"
+            ),
+            {"event": case["event_id"], "level": level_no},
+        )
         stage = dict(
             session.execute(
                 text(
-                    "SELECT id, event_id, ordinal, ends_at, grace_seconds, config, status "
+                    "SELECT id, event_id, ordinal, ends_at, ended_at, grace_seconds, config, status "
                     "FROM app.stages WHERE event_id = CAST(:event AS uuid) AND kind = 'level' AND ordinal = :level"
                 ),
                 {"event": case["event_id"], "level": level_no},
             )
             .mappings()
             .one()
-        )
-        session.execute(
-            text(
-                "UPDATE app.stages SET status = 'active', results_published_at = NULL WHERE id = CAST(:stage AS uuid)"
-            ),
-            {"stage": str(stage["id"])},
         )
         session.execute(
             text("UPDATE app.events SET status = 'live' WHERE id = CAST(:event AS uuid)"), {"event": case["event_id"]}
