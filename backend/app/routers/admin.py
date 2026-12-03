@@ -1188,13 +1188,20 @@ def register_event_participant(
             raise ApiError("TEAM_FULL", details={"team_id": f"Team member cap ({settings.max_team_members}) reached."})
 
         try:
+            # DB-4 Wave 3 (0028): email uniqueness is per tenant
+            # (ix_app_users_tenant_email), so the existing-account lookup is
+            # scoped to the event's tenant. An email registered in another
+            # tenant is simply unknown here and a fresh passwordless participant
+            # account is created (AUTH_EMAIL_BRIEF §5.3); the cross-tenant
+            # reuse no longer app-blocks what the schema permits. At most one
+            # row can match per tenant, so FOR UPDATE + .first() stay exact.
             existing = (
                 s.execute(
                     text(
                         "SELECT id, tenant_id, role, password_hash FROM app.users "
-                        "WHERE lower(email) = :email FOR UPDATE"
+                        "WHERE lower(email) = :email AND tenant_id = CAST(:tenant AS uuid) FOR UPDATE"
                     ),
-                    {"email": body.email.lower()},
+                    {"email": body.email.lower(), "tenant": str(event["tenant_id"])},
                 )
                 .mappings()
                 .first()
