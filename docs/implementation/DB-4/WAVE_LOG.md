@@ -589,7 +589,9 @@ spec (never by side-picking):
 
 - The account-level Actions hold is LIFTED: push/PR event ingestion resumed and runs execute.
   The push of the renumber commit (`23f5aea`) triggered the first full CI execution of this
-  branch: **CI run `47082341253` = SUCCESS (5m5s), all 15 jobs green** — Backend quality,
+  branch: **CI run `47082341253` = SUCCESS (5m5s), all 16 jobs green** (correction
+  2026-12-04, audit F-031: the same paragraph enumerates sixteen runner runs — the log
+  originally said fifteen) — Backend quality,
   Challenge A/B parity, Frontend quality, Challenge Option B, ALL nine Backend tests shards
   (v3.6-workspace 3m24s, v3.6-execution, participant 4m25s, admin-core, admin-followups,
   evaluator, flow-and-workers 4m45s, auth, pytest+coverage), Source hygiene, gitleaks, and the

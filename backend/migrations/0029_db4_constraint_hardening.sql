@@ -1,5 +1,13 @@
--- 0027_db4_constraint_hardening.sql: DB-4 constraint + index hardening
+-- 0029_db4_constraint_hardening.sql: DB-4 constraint + index hardening
 -- (the open-work tracker's §4 DB-4 item; DB-4/AUD-040-adjacent relational integrity).
+--
+-- Slot note (audit F-003, D-3 collision class): authored as 0027 while the branch
+-- sat on base 9ed58cad, then renumbered to the first free slot before merge:
+-- origin/main has since consumed 0027_submission_ticket_result_bounds.sql
+-- (and double-booked 0026). Never applied under the old name on any shared chain,
+-- so the renumber is the D-3-sanctioned move (no applied history rewritten). The
+-- REVOKE below stays lexicographically after 0026_level_ticket_results.sql, the
+-- file that creates app.level_ticket_results, in every resulting tree.
 --
 -- Adds the five hardening objects this workstream owns, none of which exist today
 -- (verified against the live catalog, SCHEMA_MAP.md §2):

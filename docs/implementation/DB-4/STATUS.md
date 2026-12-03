@@ -31,7 +31,7 @@
   owner Q1/Q2 (the gate held through Wave 6: packet complete in AUTH_EMAIL_BRIEF.md +
   DECISIONS.md, zero activation-adjacent leakage, 4 reviewer passes), ACTIVATED
   2026-12-04 under the owner's written directive "fix everything in DB-4 scope — proceed
-  with the recorded recommended defaults": migration `0028_db4_tenant_scoped_email.sql`
+  with the recorded recommended defaults": migration `0030_db4_tenant_scoped_email.sql`
   (tenant-scoped `(tenant_id, lower(email))` unique replacing the global email unique +
   Q6 `challenge_commands.created_by` FK, both fail-closed preflighted) plus the additive
   server-resolved `LoginIn.tenant` login per AUTH_EMAIL_BRIEF.md §5 — DECISIONS D-6.
@@ -82,16 +82,22 @@ from WAVE_LOG's final entries and DECISIONS.md's pending questions.
   needed to any workflow to resume: push events, manual dispatch and the queued rerun all
   stand ready.
 
-## Renumber addendum (2026-12-03, second merge)
+## Renumber addendum (2026-12-03 second merge; renumbered again 2026-12-04 pre-merge, audit F-003)
 
 Main's rename `0025_level_ticket_results.sql` → `0026_level_ticket_results.sql` (merged via
 `9ed58ca`) took the 0026 slot; the DB-4 hardening migration renumbered to
 `0027_db4_constraint_hardening.sql` (content unchanged). The first post-merge push's CI
 failure (all nine backend jobs, `relation "app.level_ticket_results" does not exist`) was
 this numbering collision applying the REVOKE before the table — resolved by the renumber;
-see WAVE_LOG's second-merge addendum and DECISIONS D-3. Current chain tail:
-`0025_event_scoped_flow_uniqueness` → `0026_level_ticket_results` → `0027_db4_constraint_hardening`
-→ `0028_db4_tenant_scoped_email` (Wave 3 activation, 2026-12-04).
+see WAVE_LOG's second-merge addendum and DECISIONS D-3. **Third renumber (2026-12-04,
+pre-merge, audit F-003, same collision class):** origin/main has since double-booked 0026
+(`0026_level_artifact_scoring.sql`) and consumed 0027 (`0027_submission_ticket_result_bounds.sql`);
+the pair renumbered to `0029_db4_constraint_hardening.sql` / `0030_db4_tenant_scoped_email.sql`
+(content unchanged, never applied under the old names on any shared chain; the REVOKE still
+sorts after the file that creates `app.level_ticket_results`). Current chain tail:
+`0025_event_scoped_flow_uniqueness` → `0026_level_ticket_results` → `0029_db4_constraint_hardening`
+→ `0030_db4_tenant_scoped_email` (Wave 3 activation, 2026-12-04; post-merge the tree also
+carries main's `0026_level_artifact_scoring` and `0027_submission_ticket_result_bounds`).
 
 ## Wave 3 activation addendum (2026-12-04, session wave3-activation)
 
@@ -99,14 +105,14 @@ see WAVE_LOG's second-merge addendum and DECISIONS D-3. Current chain tail:
   proceed with the recorded recommended defaults, record decisions." Wave 3 implemented
   exactly per AUTH_EMAIL_BRIEF.md §5 and DECISIONS D-6; every activation is annotated
   "pending owner ratification".
-- Landed: `0028_db4_tenant_scoped_email.sql` (fail-closed within-tenant duplicate +
+- Landed: `0030_db4_tenant_scoped_email.sql` (fail-closed within-tenant duplicate +
   created_by-orphan preflights; `ix_app_users_email` dropped for UNIQUE
   `ix_app_users_tenant_email ON app.users (tenant_id, lower(email))`; Q6
   `fk_challenge_commands_created_by ... ON DELETE RESTRICT` with a conrelid-qualified
   pg_constraint name-guard); additive `LoginIn.tenant` (server-resolved slug,
   non-enumerating; AEB §5.1 count-probe fail-closed for tenant-less ambiguous logins);
   `models_app.User.email` ORM declaration synced to the migrated schema; new
-  `backend/tests/test_db4_tenant_email.py` (PG-gated, fail-on-pre-fix); 0027's four
+  `backend/tests/test_db4_tenant_email.py` (PG-gated, fail-on-pre-fix); 0029's four
   pg_constraint name-guards hardened with `AND conrelid = ...::regclass`; the
   `test_db4_catalog_integrity.py` queue-index assertion made PG-version-robust
   (normalized components instead of one exact indexdef string); WAVE_LOG's stale

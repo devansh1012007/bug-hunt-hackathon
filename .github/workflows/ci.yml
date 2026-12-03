@@ -275,7 +275,7 @@ jobs:
           pattern: coverage.*
           path: coverage-data
           merge-multiple: true
-      - name: Combine coverage and enforce the 65% gate
+      - name: Combine coverage and enforce the 80% gate
         run: |
           python -m coverage combine coverage-data
           python -m coverage report --fail-under=80

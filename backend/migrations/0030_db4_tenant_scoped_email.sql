@@ -1,4 +1,6 @@
--- 0028_db4_tenant_scoped_email.sql: DB-4 Wave 3 — tenant-scoped account email
+-- 0030_db4_tenant_scoped_email.sql: DB-4 Wave 3 — tenant-scoped account email
+-- (authored as 0028 on base 9ed58cad; renumbered to the next free slot with
+-- 0029 before merge — audit F-003, origin/main consumed the 0027/0028 slots).
 -- uniqueness (SPEC §5.2; DECISIONS Q1/Q2 answers; AUTH_EMAIL_BRIEF.md §5).
 --
 -- Replaces the global unique index on app.users.email with a tenant-scoped one:
@@ -33,9 +35,9 @@
 --     DB-4 items, so it is folded here and stays annotated "pending owner
 --     ratification" (DECISIONS.md D-6). Delete behavior follows the Q5
 --     recorded default (RESTRICT — retain evidence, never cascade history;
---     same ruling as 0027's FKs), and the nullable column stays nullable.
+--     same ruling as 0029's FKs), and the nullable column stays nullable.
 --
--- Fail-closed preflight (0004/0005/0027 convention): the guard below refuses
+-- Fail-closed preflight (0004/0005/0029 convention): the guard below refuses
 -- to run over dirty data — within-tenant duplicate emails or orphan command
 -- creators — with the offending count (and one redacted-safe sample) in the
 -- message, so the new index can never silently hide or reject bad data; a
@@ -91,7 +93,7 @@ $$;
 
 -- Preflight 2: app.challenge_commands.created_by orphans — rows whose creator
 -- no longer exists. The new FK must never be built over dangling references
--- (same discipline as 0027's execution-plane preflights).
+-- (same discipline as 0029's execution-plane preflights).
 DO $$
 DECLARE
     orphan_command_creators integer;

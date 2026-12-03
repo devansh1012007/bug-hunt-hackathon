@@ -1,6 +1,6 @@
 # DB-4 MIGRATION_RUNBOOK
 
-Operational runbook for the DB-4 migrations (Devansh-owned `0027_db4_constraint_hardening.sql`
+Operational runbook for the DB-4 migrations (Devansh-owned `0029_db4_constraint_hardening.sql`
 + the Archit-owned `0025_event_scoped_flow_uniqueness.sql` integration). **Never run any of
 this against production or user data without explicit owner authorization.**
 
@@ -9,13 +9,13 @@ this against production or user data without explicit owner authorization.**
 Run before every constraint-adding migration; all preflights are fail-closed:
 
 ```sql
--- gt_revisions integrity (0027)
+-- gt_revisions integrity (0029)
 SELECT count(*) FROM gt.gt_revisions r
   LEFT JOIN app.challenge_versions cv ON cv.id = r.challenge_version_id
   WHERE cv.id IS NULL;                                  -- orphans (FK blockers)
 SELECT challenge_version_id, revision_no, count(*)
   FROM gt.gt_revisions GROUP BY 1,2 HAVING count(*) > 1; -- duplicates (unique blockers)
--- execution plane (0027); execution_leases PK is lease_id (0019:180),
+-- execution plane (0029); execution_leases PK is lease_id (0019:180),
 -- execution_workers PK is worker_id TEXT (0019:10)
 SELECT count(*) FROM app.execution_leases l
   LEFT JOIN app.execution_workers w ON w.worker_id = l.worker_id
@@ -33,15 +33,18 @@ DO-block pre-check refuses to run over dirty data (0004/0005 convention).
 
 - Runner: `scripts/migrate.sh` — transactional per file, advisory-lock serialized, applied
   in lexicographic filename order; tracking via `app.schema_migrations`.
-- Sequence on a DB that already has the live chain (post-merge 2026-12-03: …
-  `0025_event_scoped_flow_uniqueness` → `0026_level_ticket_results` → `0027_db4_constraint_hardening`):
+- Sequence on a DB that already has the live chain (pre-merge 2026-12-04: …
+  `0025_event_scoped_flow_uniqueness` → `0026_level_ticket_results` → `0029_db4_constraint_hardening`
+  → `0030_db4_tenant_scoped_email`; post-merge, main's `0026_level_artifact_scoring` and
+  `0027_submission_ticket_result_bounds` sit in their own slots and the pair keeps its order):
   1. `0025_event_scoped_flow_uniqueness.sql` (Archit's — LANDED via PR #93 + PR #99) — expand/
      contract of the three participant keys; idempotent; duplicate pre-check.
   2. `0026_level_ticket_results.sql` (main; renamed from 0025_level_ticket_results.sql —
      idempotent re-apply for DBs that recorded the old filename) — creates
      `app.level_ticket_results` with the DML-quartet grant.
-  3. `0027_db4_constraint_hardening.sql` (Devansh's; drafted as 0026_db4_constraint_hardening.sql,
-     renumbered to 0027 after main took the 0026 slot — see DECISIONS D-3) — gt_revisions FK+unique,
+  3. `0029_db4_constraint_hardening.sql` (Devansh's; drafted as 0026_db4_constraint_hardening.sql,
+     renumbered to 0027 after main took the 0026 slot, then to 0029 pre-merge after main consumed
+     0027 — DECISIONS D-3 + audit F-003) — gt_revisions FK+unique,
      execution_leases.worker_id / execution_results.lease_id FKs, review_items status
      index; all guarded (pg_constraint / IF NOT EXISTS); RESTRICT/NO ACTION; nullability
      preserved; narrows the runtime-role grant on `app.level_ticket_results` (the F-D-06/07
@@ -86,7 +89,7 @@ DO-block pre-check refuses to run over dirty data (0004/0005 convention).
 ## 5. Operational checks after apply
 
 ```sql
--- Exact names from PLAN.md §5 / migration 0027 (single source of truth):
+-- Exact names from PLAN.md §5 / migration 0029 (single source of truth):
 SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint
  WHERE conname IN ('fk_gt_revisions_challenge_version',
    'uq_gt_revisions_challenge_version_revision_no',

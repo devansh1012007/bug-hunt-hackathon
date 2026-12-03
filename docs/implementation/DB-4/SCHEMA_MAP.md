@@ -29,12 +29,12 @@ execution_workers / execution_jobs / execution_leases / execution_results  ─�
 | `app.participant_pointers` | UNIQUE `participant_pointers_user_id_key (user_id)` (0003:45) | `ux_participant_pointers_event_user (event_id, user_id)` + replacement `ix_app_participant_pointers_user_id` | **Archit (PR #93 / migration 0025)** — never duplicated by DB-4 |
 | `app.participant_progress` | UNIQUE `participant_progress_user_id_level_no_key (user_id, level_no)` (0003:64) | `ux_participant_progress_event_user_level (event_id, user_id, level_no)` | **Archit** |
 | `app.level_drafts` | UNIQUE `level_drafts_author_id_level_no_key (author_id, level_no)` (0003:77) | `ux_level_drafts_event_author_level (event_id, author_id, level_no)` | **Archit** |
-| `gt.gt_revisions` | no FK to `app.challenge_versions`; no `(challenge_version_id, revision_no)` unique (0001:604-612) | FK → `app.challenge_versions(id)` **RESTRICT** + unique `(challenge_version_id, revision_no)`, duplicate/orphan preflight | Devansh (migration 0027) |
+| `gt.gt_revisions` | no FK to `app.challenge_versions`; no `(challenge_version_id, revision_no)` unique (0001:604-612) | FK → `app.challenge_versions(id)` **RESTRICT** + unique `(challenge_version_id, revision_no)`, duplicate/orphan preflight | Devansh (migration 0029) |
 | `execution_jobs.team_id` | **FK to app.teams(id) EXISTS** (0019:140) | unchanged — no duplicate | (already correct) |
 | `execution_jobs.worker_id` | **column does not exist** (0019:135-164) | nothing — never invented | (scope ruling D-1) |
-| `execution_leases.worker_id` | TEXT, nullable, no FK (0019:184) | FK → `app.execution_workers(worker_id)` (RESTRICT, stays nullable; types match TEXT PK, 0019:10 — resolved in DECISIONS D-4) | Devansh (0027) |
-| `execution_results.lease_id` | UUID, nullable, no FK (0019:202) | FK → `app.execution_leases(lease_id)` (RESTRICT/NO ACTION, stays nullable; leases PK `lease_id`, 0019:180) | Devansh (0027) |
-| `app.review_items` status | no status index; only `ix_app_review_items_submission_id` (0001:563) | smallest useful status index matching the real queue SQL (predicate/EXPLAIN-verified) | Devansh (0027) |
+| `execution_leases.worker_id` | TEXT, nullable, no FK (0019:184) | FK → `app.execution_workers(worker_id)` (RESTRICT, stays nullable; types match TEXT PK, 0019:10 — resolved in DECISIONS D-4) | Devansh (0029) |
+| `execution_results.lease_id` | UUID, nullable, no FK (0019:202) | FK → `app.execution_leases(lease_id)` (RESTRICT/NO ACTION, stays nullable; leases PK `lease_id`, 0019:180) | Devansh (0029) |
+| `app.review_items` status | no status index; only `ix_app_review_items_submission_id` (0001:563) | smallest useful status index matching the real queue SQL (predicate/EXPLAIN-verified) | Devansh (0029) |
 | `app.challenge_commands.created_by` | missing FK (adjacent finding) | NOT DB-4 scope (owner Q6) | separate finding |
 
 ## 3. Catalog evidence procedure
@@ -60,16 +60,21 @@ MIGRATION_RUNBOOK.md §5.)
 live tree (pre-merge):  0001 ... 0024, 0025_level_ticket_results.sql            (fork main)
 Archit PR #93 lands:    0025_event_scoped_flow_uniqueness.sql                   (merged via PR #93 + #99)
 main renames:           0025_level_ticket_results.sql -> 0026_level_ticket_results.sql   (9ed58ca, 2026-12-03)
-Devansh DB-4 adds:      0027_db4_constraint_hardening.sql                       (renumbered from 0026 — DECISIONS D-3)
+origin/main advances:   0026_level_artifact_scoring.sql + 0027_submission_ticket_result_bounds.sql
+                        (double-books 0026 and consumes the 0027 slot)
+Devansh DB-4 adds:      0029_db4_constraint_hardening.sql                       (authored 0026, moved to 0027 by D-3, renumbered to 0029 pre-merge — audit F-003)
+Devansh DB-4 adds:      0030_db4_tenant_scoped_email.sql                       (authored 0028, renumbered with the pair)
 ```
 
-- `0027` objects are DDL-disjoint from the 0025/0026 objects (its one grant-level touch on the
+- `0029` objects are DDL-disjoint from the 0025/0026 objects (its one grant-level touch on the
   `app.level_ticket_results` table created by `0026_level_ticket_results.sql` is the F-D-06/07
-  drift remediation, DECISIONS D-5). The lexicographic glob order is now LOAD-BEARING: 0027 must
-  sort after 0026_level_ticket (the REVOKE needs the table) — which is exactly why the draft's
-  original `0026_` name had to move to `0027` once main's rename took the 0026 slot; at `0026_db4…`
-  vs `0026_level_ticket…` the glob put the REVOKE first and CI failed closed (WAVE_LOG second-merge
-  addendum).
+  drift remediation, DECISIONS D-5). The lexicographic glob order is now LOAD-BEARING: 0029 must
+  sort after 0026_level_ticket (the REVOKE needs the table; it also must sort after main's
+  0027_submission_ticket_result_bounds for slot sanity, which 0029 trivially does) — which is
+  exactly why the draft's original `0026_` name had to move to `0027` once main's rename took the
+  0026 slot (at `0026_db4…` vs `0026_level_ticket…` the glob put the REVOKE first and CI failed
+  closed, WAVE_LOG second-merge addendum), and why the pair moved again to 0029/0030 once main
+  consumed 0027 (audit F-003, same collision class as D-3).
 - DB-4 never edits 0003 or 0025_event_scoped_flow_uniqueness.sql.
 - Query code (Wave 2) is written to be correct under BOTH the old keys (predicates
   event-scoped; bare `ON CONFLICT DO NOTHING` idempotency in flow.py inserts) and the new

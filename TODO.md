@@ -42,7 +42,7 @@ The REM register in `docs/remediation/README.md` (with `scripts/findings/REM-*.j
 - [x] F-D-01: **closed** — the D1 Dockerfile/Compose/systemd deployment artifacts landed in commit `43125fc`; `scripts/run_dev.sh` remains a local-development helper that uses nohup, not the production supervisor.
 - [x] F-D-02: **closed** — `backend/app/auto_submit.py::_auto_submit_one` now computes the slow draft/diff/artifact work before acquiring the stage row lock; the lock covers the final transactional checks and insert.
 - [x] F-D-03: **closed** — `backend/app/db.py::_with_timeouts` applies statement, lock and idle-in-transaction timeouts to both engines in addition to the connection timeout.
-- [x] F-D-06/07: **residual only — resolved by mitigation (closed 2026-12-04: covered by 0024/0027 mitigation; historical migrations intentionally not rewritten)** — the production/non-dev and explicit `BHCTF_ALLOW_RESET=1` guard for `seed.py --reset` is closed (AUD-011; do not redo). `0024_app_api_grant_normalize.sql` re-normalizes the `app_api` grants (no TRUNCATE) once at its sequence position (0025-0028 re-introduce nothing `app_api`-wide, so the end state holds), `0027_db4_constraint_hardening.sql` revokes TRUNCATE/REFERENCES/TRIGGER on `app.level_ticket_results`, and clearing `audit.entries` during `seed.py --reset` landed in `backend/seed.py` on the privileged owner connection. See AUD-039 / DB-5 below.
+- [x] F-D-06/07: **residual only — resolved by mitigation (closed 2026-12-04: covered by 0024/0029 mitigation; historical migrations intentionally not rewritten)** — the production/non-dev and explicit `BHCTF_ALLOW_RESET=1` guard for `seed.py --reset` is closed (AUD-011; do not redo). `0024_app_api_grant_normalize.sql` re-normalizes the `app_api` grants (no TRUNCATE) once at its sequence position (0025-0030 re-introduce nothing `app_api`-wide, so the end state holds), `0029_db4_constraint_hardening.sql` revokes TRUNCATE/REFERENCES/TRIGGER on `app.level_ticket_results`, and clearing `audit.entries` during `seed.py --reset` landed in `backend/seed.py` on the privileged owner connection. See AUD-039 / DB-5 below.
 - [x] F-D-08: **closed** — `scripts/migrate.sh` now applies each migration file transactionally under an advisory lock; migration 0001 is rerunnable. Keep the migration runner's tests as the regression guard.
 - [x] F-D-01: process supervision is still nohup via `scripts/run_dev.sh`; no compose/systemd/Dockerfile. Landed: `Dockerfile`, `docker-compose.yml` (postgres, one-shot db-init, api and worker as separate services with `restart: unless-stopped`, API healthcheck, 300 s worker drain window) and `deploy/systemd/bughunt-{api,worker}.service` (`Restart=on-failure`, hardened); documented in `docs/DEPLOYMENT_RUNBOOK.md` section 6 and linked from the README. `run_dev.sh` stays as the local-dev path. Image build and stack boot remain runtime-unverified (no container runtime in the authoring environment).
 - [x] F-D-02: auto-submit still holds the stage row lock across diff and artifact I/O (`backend/app/auto_submit.py`).
@@ -139,13 +139,13 @@ current tree before starting.
   **DB-4 implementation status (2026-12-03, living PR #70 `fix/db-4-event-scoped-state-integrity`,
   unmerged):** the Devansh-owned remainder is implemented on that branch — event-scoped
   participant queries end to end (flow/levels/auto_submit/siblings + nine deterministic
-  membership sites, DECISIONS D-2), migration `0027_db4_constraint_hardening.sql`
+  membership sites, DECISIONS D-2), migration `0029_db4_constraint_hardening.sql`
   (gt_revisions FK + revision uniqueness, the two genuinely-missing execution FKs, the
   partial reviewer-queue index, the F-D-06/07 grant-drift REVOKE, plus the seed reset-order
-  fix in `backend/seed.py` motivated by 0027's RESTRICT FK),
+  fix in `backend/seed.py` motivated by 0029's RESTRICT FK),
   catalog/multi-event/upgrade tests, and the Archit-integration evidence (throwaway branch,
   13/13 activation tests). Wave 3 activation landed 2026-12-04: tenant-scoped email uniqueness and
-  slug-resolved tenant login (migration `0028_db4_tenant_scoped_email.sql`, additive
+  slug-resolved tenant login (migration `0030_db4_tenant_scoped_email.sql`, additive
   `LoginIn.tenant` per AUTH_EMAIL_BRIEF §5, DECISIONS.md D-6) — pending owner ratification. This
   checkbox stays unchecked until the PR merges; see docs/implementation/DB-4/ for the full evidence
   trail.
