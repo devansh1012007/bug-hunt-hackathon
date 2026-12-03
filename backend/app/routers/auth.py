@@ -60,6 +60,14 @@ def _clear_refresh_cookie(response: Response) -> None:
 class LoginIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=12, max_length=200)
+    # DB-4 Wave 3 (Q2 recorded answer, AUTH_EMAIL_BRIEF.md §3/§5): optional stable
+    # tenant SLUG, resolved server-side against app.tenants.slug (unique,
+    # 0001_init.sql:56-59). Additive and backward-compatible: omitting it keeps
+    # today's global-lookup behavior (with the 0028 fail-closed count-probe for
+    # ambiguous emails below). A raw tenant UUID is deliberately NOT handled as
+    # such (SPEC §5.2: never trust an unauthenticated client UUID) — a UUID string
+    # simply matches no slug and folds into the generic invalid-credentials path.
+    tenant: str | None = Field(default=None, min_length=1, max_length=80)
 
 
 @router.post("/auth/login")
@@ -79,19 +87,69 @@ def login(body: LoginIn, request: Request, response: Response):
     # documented waiver pending ADR-008.
     ip = request.client.host if request.client else ""
     rate_limit(f"login:{ip}", limit=20, window_s=60)
+    # Kept deliberately GLOBAL (per-email, tenant-independent) as the hardening
+    # choice AEB §5.2 sanctions: the per-email brute-force budget must not
+    # multiply out per named tenant, and the key never leaks whether a tenant
+    # exists. Recorded in DECISIONS.md D-6.
     rate_limit(f"login-u:{body.email.lower()}", limit=10, window_s=60)
     with app_session() as s:
-        user = (
-            s.execute(
-                text(
-                    "SELECT id, email, name, role, password_hash, token_version "
-                    "FROM app.users WHERE lower(email) = :e FOR UPDATE"
-                ),
-                {"e": body.email.lower()},
+        # DB-4 Wave 3 tenant resolution (AEB §5.1): with an explicit slug, the
+        # tenant is resolved SERVER-side and the user lookup is scoped to that
+        # tenant_id; an unknown slug folds into the exact same dummy-Argon2
+        # generic path as an unknown email (non-enumerating — no tenant-name
+        # leak, same response shape as a bad password). Sessions carry no tenant
+        # of their own: Principal.tenant_id is always re-derived from the
+        # resolved users row (deps.get_principal), so an explicit-tenant login
+        # binds the SAME tenant context non-tenant logins derive from — no
+        # session machinery change is possible or needed here.
+        tenant_id: str | None = None
+        if body.tenant is not None:
+            tenant_row = s.execute(
+                text("SELECT id FROM app.tenants WHERE slug = :slug"),
+                {"slug": body.tenant},
+            ).first()
+            if tenant_row is None:
+                # Keep unknown-slug failures on the same Argon2 path as a wrong password.
+                security.verify_password(body.password, None)
+                raise ApiError("AUTH_INVALID_CREDENTIALS")
+            tenant_id = str(tenant_row[0])
+        if tenant_id is not None:
+            user = (
+                s.execute(
+                    text(
+                        "SELECT id, email, name, role, password_hash, token_version "
+                        "FROM app.users WHERE lower(email) = :e AND tenant_id = CAST(:t AS uuid) FOR UPDATE"
+                    ),
+                    {"e": body.email.lower(), "t": tenant_id},
+                )
+                .mappings()
+                .first()
             )
-            .mappings()
-            .first()
-        )
+        else:
+            # AEB §5.1 count-probe: since 0028 the same lower(email) may legally
+            # exist in several tenants (ix_app_users_email is dropped for
+            # ix_app_users_tenant_email). A tenant-less login must COUNT the
+            # matches and fail closed on more than one — never pick an arbitrary
+            # row (AEB §7: that would be a cross-tenant account takeover). The
+            # frontend translates the generic error into a "select your
+            # organization" prompt without learning WHICH tenants hold the email.
+            candidates = (
+                s.execute(
+                    text(
+                        "SELECT id, email, name, role, password_hash, token_version "
+                        "FROM app.users WHERE lower(email) = :e FOR UPDATE"
+                    ),
+                    {"e": body.email.lower()},
+                )
+                .mappings()
+                .all()
+            )
+            if len(candidates) > 1:
+                # Ambiguous email: same dummy-Argon2 path and same generic error
+                # as a wrong password (non-enumerating).
+                security.verify_password(body.password, None)
+                raise ApiError("AUTH_INVALID_CREDENTIALS")
+            user = candidates[0] if candidates else None
         # Participant first-claim is allowed only for an account that is already
         # attached to a team. Staff credentials are always assigned by an admin.
         # (REM-004's stricter no-self-service-claim proposal was superseded by
@@ -287,6 +345,12 @@ def register(
                 details={"email": body.email.lower(), "role": body.role, "password_setup_required": False},
             )
     except IntegrityError:
+        # 0028: the violating unique on app.users is now ix_app_users_tenant_email
+        # (duplicate email WITHIN the caller's tenant) — the same pre-existing
+        # generic mapping serves the new violation unchanged (422, "This email is
+        # already registered."). Cross-tenant duplicates are intentionally
+        # permitted by the tenant-scoped index (Q1 default) and therefore no
+        # longer surface here at all.
         raise ApiError("VALIDATION_ERROR", details={"email": "This email is already registered."}) from None
     return {
         "ok": True,

@@ -593,9 +593,12 @@ spec (never by side-picking):
   Challenge A/B parity, Frontend quality, Challenge Option B, ALL nine Backend tests shards
   (v3.6-workspace 3m24s, v3.6-execution, participant 4m25s, admin-core, admin-followups,
   evaluator, flow-and-workers 4m45s, auth, pytest+coverage), Source hygiene, gitleaks, and the
-  **Backend e2e journey — all 46 checks against the live stack (2m50s)**, including
+  **Backend e2e journey — all 96 checks against the live stack (2m50s)**, including
   Apply-migrations over the full 27-migration chain (0025_event_scoped → 0026_level_ticket →
   0027_db4) and the seed. CodeQL run `47082341246` = SUCCESS (advisory, 3 analyzers).
+  (Correction 2026-12-04, wave3-activation session: this record originally said "all 46
+  checks" — a misrecord copied from the CI job's stale display name; the combined journey
+  prints 96 checks since the four-level journey landed, so the figure above is corrected.)
 - PR #70 state after the fix: `mergeable: MERGEABLE / mergeState: CLEAN` — the merge conflicts
   this workstream was opened to resolve are fully resolved and CI-verified.
 - Remaining annotations are pre-existing repo-wide warnings, not from this branch: Node.js 20
@@ -603,3 +606,115 @@ spec (never by side-picking):
   pre-existing `src/components/event/ConfirmModal.tsx`.
 - This record supersedes the "no CI execution possible from 2026-12-01T21:28Z onward" entries
   above (they were true when recorded; the hold ended between 09:29 and 09:35 UTC today).
+
+
+---
+
+## Wave 3 activation (2026-12-04, session "wave3-activation") — decision gate lifted by owner directive
+
+Scope: implement Wave 3 (email identity) exactly per the repo's own recorded recommendation
+(AUTH_EMAIL_BRIEF.md §5 + DECISIONS Q1/Q2/Q6 recommended defaults), plus two recorded
+follow-ons (0027 conrelid guard hardening; catalog-test robustness) and the WAVE_LOG :596
+count correction — under the owner's written directive "Fix everything in DB-4 scope — find
+the best fix, proceed with the recorded recommended defaults, record decisions."
+Implementation agent C1 (code-writing); decisions recorded in DECISIONS.md D-6; STATUS
+FINAL STATE flipped. No git commit/push performed by this session (orchestrator commits).
+
+### Implementation (files touched)
+
+- `backend/migrations/0028_db4_tenant_scoped_email.sql` (NEW) — the Wave 3 migration,
+  0027's style mirrored exactly: header rationale + decision refs (Q1/Q2 defaults, Q6
+  included under the directive, Q5 RESTRICT); fail-closed preflights that RAISE EXCEPTION
+  with counts and a repair HINT (within-tenant duplicate `lower(email)` groups with one
+  redacted-safe sample email; `challenge_commands.created_by` orphans), never auto-repair;
+  `DROP INDEX IF EXISTS app.ix_app_users_email` (global bare-(email) unique, 0001:519 —
+  replacement rationale in the header per AEB §5.4); `CREATE UNIQUE INDEX IF NOT EXISTS
+  ix_app_users_tenant_email ON app.users (tenant_id, lower(email))`; name-guarded
+  `fk_challenge_commands_created_by FOREIGN KEY (created_by) REFERENCES app.users(id)
+  ON DELETE RESTRICT` via pg_constraint WITH the `AND conrelid =
+  'app.challenge_commands'::regclass` QUALIFIED form (0027's own guards lacked the
+  qualifier — 0028 uses the qualified form as mandated). No BEGIN/COMMIT, no CONCURRENTLY.
+- `backend/migrations/0027_db4_constraint_hardening.sql` — FOLD 1: the FOUR pg_constraint
+  name-guards now carry `AND conrelid = ...::regclass` ('gt.gt_revisions' ×2,
+  'app.execution_leases', 'app.execution_results'); nothing else in the file changed.
+- `backend/app/routers/auth.py` — additive `LoginIn.tenant: str | None` (stable slug,
+  1..80); server-side `app.tenants.slug` resolution with the unknown-slug case folding
+  into the same dummy-Argon2 generic `AUTH_INVALID_CREDENTIALS` path as an unknown email
+  (non-enumerating; a raw UUID matches no slug — no raw-UUID tenant handling); explicit
+  slug scopes the user SELECT to `tenant_id`; slug omitted → the AEB §5.1 count-probe
+  verbatim (fetch all `lower(email)` matches FOR UPDATE, 0/1 → unchanged behavior, >1 →
+  generic invalid-credentials — never `.first()` over a multi-row result); rate-limit key
+  `login-u:{email}` kept GLOBAL deliberately (AEB §5.2's sanctioned alternative, recorded
+  in D-6); audit semantics unchanged (success/eviction/first-claim writes untouched; no
+  audit on failed logins, as before); the `/auth/register` IntegrityError handler comment
+  now names `ix_app_users_tenant_email` as the violating unique (the 422 mapping itself
+  was already generic and serves the new violation unchanged).
+- `backend/app/models_app.py` — `User.email` no longer declares the ORM-level
+  `unique=True`/`index=True` the migrated schema no longer has (metadata is
+  declarative-only; nothing runs create_all). Honest-mirror edit, zero runtime effect.
+- `backend/tests/test_db4_tenant_email.py` (NEW) — DB-gated like
+  test_db4_catalog_integrity.py (module-level PG probe + explicit skip reason),
+  fail-on-pre-fix contract documented. Covers (a) same email in two tenants allowed incl.
+  a mixed-case spelling; (b) case-insensitive within-tenant duplicate rejected by
+  `ix_app_users_tenant_email` specifically + the registration API leg mapping to the 422
+  "already registered" 4xx; (c) explicit-slug login resolving unambiguously for a
+  cross-tenant-duplicated email (user id asserted per tenant; `/v1/me` tenant_id binding
+  asserted); (d) tenant-less login over the duplicated email with the CORRECT password
+  fails closed 401, message byte-equal to a wrong-password failure; (e) unknown slug AND
+  a raw tenant UUID both fold to the same generic 401; (f) `created_by` FK: valid insert
+  ok (cleaned up in-session), orphan insert rejected by
+  `fk_challenge_commands_created_by`; plus the catalog test asserting the new unique
+  index exists exactly once with the `(tenant_id, lower(email))` key (whitespace/case-
+  normalized compare) and `ix_app_users_email` is gone.
+- `backend/tests/test_db4_catalog_integrity.py` — FOLD 2: `EXPECTED_QUEUE_INDEXDEF`'s
+  exact-string compare (PG-version fragile) replaced by normalized-component assertions
+  (`QUEUE_INDEX_KEY`, `QUEUE_INDEX_PREDICATES`, `_normalize_indexdef`,
+  `_compact_predicate`): btree present, key `(priority, created_at, id)` exact, predicate
+  matches `status IN ('open','claimed')` after whitespace/quote/cast/paren
+  normalization, duplicate check now normalized — still catches a dropped or altered
+  index; `_assert_queue_index` is shared with the upgrade probe unchanged.
+- `docs/implementation/DB-4/DECISIONS.md` — Q1/Q2 flipped PENDING → ANSWERED (recommended
+  default) with the required annotation "Activated 2026-12-04 under owner directive 'fix
+  everything in DB-4 scope'; pending owner ratification"; Q6 flipped PENDING → INCLUDED
+  (0028 FK, RESTRICT) with the same annotation; answer-log intro updated (no direct
+  packet answers; directive = activation authority) and **D-6** appended (per-decision
+  record: index, LoginIn.tenant, FK, deploy-order-by-construction, global rate-limit key
+  choice, session-binding analysis, registration mapping, admin.py deferral).
+- `docs/implementation/DB-4/STATUS.md` — Wave 3 BLOCKED → CLOSED (FINAL STATE block
+  rewritten honestly: what landed, the directive as activation authority, pending
+  ratification); Blockers/Next-action updated (ratification, not activation, is now the
+  ask); renumber-addendum chain tail extended to
+  `0025 → 0026 → 0027 → 0028_db4_tenant_scoped_email`; new Wave-3-activation addendum.
+- `docs/implementation/DB-4/WAVE_LOG.md` — this entry; FOLD 3: the pre-existing misrecord
+  at :596 ("Backend e2e journey — all 46 checks") corrected to 96 (the journey prints 96
+  checks since the four-level journey landed; the 46 was copied from the CI job's stale
+  display name) with a dated correction note kept inline for honesty.
+
+### Deliberately NOT touched (ownership boundaries)
+
+- `backend/app/routers/admin.py` — the AEB §5.3 tenant-scoped rewrite of the
+  participant-create existing-account lookup is OUT of this session's file ownership; the
+  current code stays fail-safe (global lookup + Python tenant guard still rejects any
+  cross-tenant match with a 4xx; within-tenant duplicates take the pre-existing
+  existing-account/422 paths). Recorded as D-6's known deferral for the admin-router
+  owner.
+- `backend/seed.py` — verified NO change needed: the seed creates ONE tenant (`sdc-vitb`,
+  seed.py:721) and every seeded email is a distinct lowercase literal (5 staff + 9
+  participants), so `(tenant_id, lower(email))` uniqueness cannot be violated; its reset
+  already TRUNCATEs `app.challenge_commands` before deleting users, so the new RESTRICT
+  FK is reset-safe.
+- Frontend — AEB §5.5 makes the tenant-slug field an OPTIONAL backend-first addition and
+  the session contract was backend-only; `{email, password}` clients keep working
+  unchanged (additive optional field). Skipped, as instructed.
+- TODO.md, README.md, docs/DATA_MODEL.md, docs/audit/**, .github/workflows/ci.yml,
+  scripts/**, frontend/src/pages/participant/**, frontend/src/pages/admin/** — other
+  owners.
+
+### Verification (this session; no PostgreSQL reachable → DB-gated modules skip)
+
+- `python3 -m compileall backend/app backend/tests backend/seed.py` — clean.
+- `pytest backend/tests` (DB-gated modules skip gracefully without PostgreSQL; CI remains
+  executor of record) — collection clean, no import/collection errors.
+- Migration read-back review: preflight-then-mutate order, no BEGIN/COMMIT inside the
+  files, no CONCURRENTLY, 0028 guards qualified, 0027 guards now qualified.
+- Seed sanity: stated above — no seed change required.

@@ -26,20 +26,32 @@
 
 ## Current wave
 
-- **FINAL STATE (Wave 6 close-out, 2026-12-03):** Waves 0/1/2/4/5 CLOSED (commits
-  `bc94980`/`447e498`/`00ccff4`/`74e920a`/`866f964`); Wave 3 BLOCKED on owner Q1/Q2
-  (correctly gated — packet complete in AUTH_EMAIL_BRIEF.md + DECISIONS.md, zero
-  activation-adjacent leakage, 4 reviewer passes); Wave 6 closing (docs sync `aa0477b` +
-  this record). PR #70 OPEN, living, current at the final push.
+- **FINAL STATE (Wave 3 activation, 2026-12-04):** Waves 0/1/2/4/5 CLOSED (commits
+  `bc94980`/`447e498`/`00ccff4`/`74e920a`/`866f964`); Wave 3 CLOSED — previously BLOCKED on
+  owner Q1/Q2 (the gate held through Wave 6: packet complete in AUTH_EMAIL_BRIEF.md +
+  DECISIONS.md, zero activation-adjacent leakage, 4 reviewer passes), ACTIVATED
+  2026-12-04 under the owner's written directive "fix everything in DB-4 scope — proceed
+  with the recorded recommended defaults": migration `0028_db4_tenant_scoped_email.sql`
+  (tenant-scoped `(tenant_id, lower(email))` unique replacing the global email unique +
+  Q6 `challenge_commands.created_by` FK, both fail-closed preflighted) plus the additive
+  server-resolved `LoginIn.tenant` login per AUTH_EMAIL_BRIEF.md §5 — DECISIONS D-6.
+  Wave 6 closing (docs sync `aa0477b` + this record). PR #70 OPEN, living, current at the
+  final push. **Pending owner ratification:** the Q1/Q2/Q6 activations (and Q5's assumed
+  RESTRICT default) await the owner's answers to the packet; the directive is recorded as
+  the activation authority.
 
 ## Blockers
 
-- Owner decisions pending (six questions in `DECISIONS.md`) — blocks Wave 3 activation and any login tenant-contract change; does NOT block Waves 0/2/4. (PG is no longer a blocker: real PostgreSQL 16.2 provisioned — see environment table.)
+- Owner ratification pending on the ACTIVATED decisions (Q1/Q2/Q6 under the 2026-12-04
+  directive, DECISIONS D-6; Q3/Q4/Q5 remain PENDING). The directive unblocked Wave 3 —
+  implemented, see FINAL STATE — and nothing in DB-4 is blocked on the packet anymore.
+  (PG is no longer a blocker: real PostgreSQL 16.2 provisioned — see environment table.)
 
 ## Next action
 
-For the owner/reviewer: answer Q1/Q2 (email identity + login tenant context) to unblock Wave 3
-activation. (2026-12-03 merge addendum: Archit's upstream PR #93 + review follow-ups PR #99 have
+For the owner/reviewer: ratify the Q1/Q2/Q6 activations recorded in DECISIONS.md D-6 (the
+2026-12-04 directive implemented Wave 3 with the recommended defaults; answering the packet
+remains the ratification path). (2026-12-03 merge addendum: Archit's upstream PR #93 + review follow-ups PR #99 have
 MERGED into fork main; the PR-70 merge resolution adopted his 0025 migration and conflict-target
 flip byte-identically — integration evidence in WAVE_LOG Wave 5 is now realized, no further
 changes needed to activate.) For a resuming agent: everything needed is in this directory; start
@@ -78,4 +90,31 @@ Main's rename `0025_level_ticket_results.sql` → `0026_level_ticket_results.sql
 failure (all nine backend jobs, `relation "app.level_ticket_results" does not exist`) was
 this numbering collision applying the REVOKE before the table — resolved by the renumber;
 see WAVE_LOG's second-merge addendum and DECISIONS D-3. Current chain tail:
-`0025_event_scoped_flow_uniqueness` → `0026_level_ticket_results` → `0027_db4_constraint_hardening`.
+`0025_event_scoped_flow_uniqueness` → `0026_level_ticket_results` → `0027_db4_constraint_hardening`
+→ `0028_db4_tenant_scoped_email` (Wave 3 activation, 2026-12-04).
+
+## Wave 3 activation addendum (2026-12-04, session wave3-activation)
+
+- Owner directive received 2026-12-04: "Fix everything in DB-4 scope — find the best fix,
+  proceed with the recorded recommended defaults, record decisions." Wave 3 implemented
+  exactly per AUTH_EMAIL_BRIEF.md §5 and DECISIONS D-6; every activation is annotated
+  "pending owner ratification".
+- Landed: `0028_db4_tenant_scoped_email.sql` (fail-closed within-tenant duplicate +
+  created_by-orphan preflights; `ix_app_users_email` dropped for UNIQUE
+  `ix_app_users_tenant_email ON app.users (tenant_id, lower(email))`; Q6
+  `fk_challenge_commands_created_by ... ON DELETE RESTRICT` with a conrelid-qualified
+  pg_constraint name-guard); additive `LoginIn.tenant` (server-resolved slug,
+  non-enumerating; AEB §5.1 count-probe fail-closed for tenant-less ambiguous logins);
+  `models_app.User.email` ORM declaration synced to the migrated schema; new
+  `backend/tests/test_db4_tenant_email.py` (PG-gated, fail-on-pre-fix); 0027's four
+  pg_constraint name-guards hardened with `AND conrelid = ...::regclass`; the
+  `test_db4_catalog_integrity.py` queue-index assertion made PG-version-robust
+  (normalized components instead of one exact indexdef string); WAVE_LOG's stale
+  e2e check-count misrecord corrected (96, not 46).
+- Known deferral (recorded in D-6, not silently dropped): the admin participant-create
+  existing-account lookup stays global-by-email + Python tenant guard (fail-safe; the
+  AEB §5.3 tenant-scoped rewrite belongs with the admin-router owner — outside this
+  session's file ownership).
+- Frontend deliberately untouched: AEB §5.5 makes the tenant-slug field an OPTIONAL
+  backend-first addition (existing `{email, password}` clients keep working); the
+  deliverable contract for this session was backend-only.

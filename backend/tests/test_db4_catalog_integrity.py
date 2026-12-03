@@ -61,10 +61,12 @@ DB4_MIGRATION = "0027_db4_constraint_hardening.sql"
 MIGRATE_LOCK_KEY = "8675309"  # scripts/migrate.sh session advisory lock
 
 # Exact catalog definitions, rendered by PostgreSQL's pg_get_constraintdef /
-# pg_indexes (identical on the local disposable PG 16.2 cluster and expected to be
-# the same on CI's postgres:17 — the executor of record for cross-version pinning
-# while Actions are not starting, see WAVE_LOG; MIGRATION_RUNBOOK section 5's
-# operational checks are the same strings).
+# pg_indexes. The four constraint definitions stay exact-string pins (they have
+# been byte-identical on the local disposable PG 16.2 cluster and CI's
+# postgres:17); the queue index is asserted on normalized components instead of
+# one exact indexdef string — the PG-version-robustness fold of 2026-12-04 (see
+# QUEUE_INDEX_KEY / QUEUE_INDEX_PREDICATES below; MIGRATION_RUNBOOK section 5's
+# operational checks are the same objects).
 EXPECTED_CONSTRAINTS = {
     "fk_gt_revisions_challenge_version": (
         "gt",
@@ -87,10 +89,29 @@ EXPECTED_CONSTRAINTS = {
         "FOREIGN KEY (lease_id) REFERENCES app.execution_leases(lease_id) ON DELETE RESTRICT",
     ),
 }
-EXPECTED_QUEUE_INDEXDEF = (
-    "CREATE INDEX ix_app_review_items_active_queue ON app.review_items USING btree "
-    "(priority, created_at, id) WHERE ((status)::text = ANY "
-    "((ARRAY['open'::character varying, 'claimed'::character varying])::text[]))"
+# Queue-index assertion components (robustness fold, 2026-12-04): the raw
+# pg_indexes.indexdef string is PG-version fragile — pg_get_indexdef's
+# parenthesization and ::character varying/::text cast rendering drift between
+# major versions — so the assertion checks normalized components instead of one
+# exact string: btree method, the exact key column list, and the partial
+# predicate matching the queue SQL (review.py:88 status IN ('open','claimed'))
+# after whitespace/quote/cast normalization. It still fails on a dropped index,
+# a changed key, a changed or widened predicate, a non-btree method or a
+# duplicated definition (MIGRATION_RUNBOOK section 5).
+QUEUE_INDEX_KEY = "(priority, created_at, id)"
+# Compact predicate forms accepted after _compact_predicate normalization. The
+# migration writes `WHERE status IN ('open','claimed')`; pg_get_indexdef
+# renders that as the `= ANY (ARRAY['open'::varchar, 'claimed'::varchar]::text[])`
+# form (PG 16 and 17 both). Derivation for PG 16/17's rendering
+# `WHERE ((status)::text = ANY ((ARRAY['open'::character varying,
+# 'claimed'::character varying])::text[]))`: strip casts/quotes, lowercase,
+# collapse whitespace, then drop ALL parens and spaces ->
+# `status=anyarray[open,claimed]`; a hypothetical literal IN rendering gives
+# `statusinarray[open,claimed]`. Any other predicate (narrower, wider, wrong
+# column, absent) compacts to a different string and fails.
+QUEUE_INDEX_PREDICATES = (
+    "status=anyarray[open,claimed]",
+    "statusinarray[open,claimed]",
 )
 DROPPED_GT_INDEX = ("gt", "ix_gt_gt_revisions_challenge_version_id")
 
@@ -154,6 +175,25 @@ def _assert_constraint(cur, conname: str) -> None:
     assert row[2] == definition, f"{conname} definition drifted: {row[2]!r} != {definition!r}"
 
 
+def _normalize_indexdef(indexdef: str) -> str:
+    """Whitespace/case-normalized indexdef with PG's cast and quote noise
+    stripped (::character varying/::text, quote characters) — stable across
+    PostgreSQL major versions' pg_get_indexdef rendering."""
+    normalized = " ".join(indexdef.split()).lower()
+    for noise in ("::character varying", "::text", "'", '"'):
+        normalized = normalized.replace(noise, "")
+    return normalized
+
+
+def _compact_predicate(indexdef: str) -> str:
+    """The WHERE clause of an indexdef, further compacted (all whitespace and
+    parentheses removed) so parenthesization drift between PG major versions
+    cannot break the comparison; compared against QUEUE_INDEX_PREDICATES."""
+    _, _, predicate = _normalize_indexdef(indexdef).partition(" where ")
+    assert predicate, f"partial index expected: no WHERE clause in {indexdef!r}"
+    return predicate.replace(" ", "").replace("(", "").replace(")", "")
+
+
 def _assert_queue_index(cur) -> None:
     cur.execute(
         "SELECT schemaname, tablename, indexdef FROM pg_indexes WHERE indexname = 'ix_app_review_items_active_queue'"
@@ -164,15 +204,17 @@ def _assert_queue_index(cur) -> None:
         f"chain does not yet include {DB4_MIGRATION} (fail-on-pre-fix by design, PLAN section 7)"
     )
     assert (row[0], row[1]) == ("app", "review_items"), f"index sits on {row[0]}.{row[1]}"
-    assert row[2] == EXPECTED_QUEUE_INDEXDEF, (
-        f"ix_app_review_items_active_queue definition drifted: {row[2]!r} != {EXPECTED_QUEUE_INDEXDEF!r}"
+    normalized = _normalize_indexdef(row[2])
+    assert "using btree" in normalized, f"queue index must be a btree index, got: {row[2]!r}"
+    assert QUEUE_INDEX_KEY in normalized, f"queue index key columns drifted: {row[2]!r}"
+    assert _compact_predicate(row[2]) in QUEUE_INDEX_PREDICATES, (
+        f"queue index predicate drifted from status IN ('open','claimed'): {row[2]!r}"
     )
-    # SPEC section 9.1: exists AND is not a duplicate of an existing index.
-    cur.execute(
-        "SELECT count(*) FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'review_items' AND indexdef = %s",
-        (EXPECTED_QUEUE_INDEXDEF,),
-    )
-    assert cur.fetchone()[0] == 1, "the queue index must exist exactly once, not duplicated"
+    # SPEC section 9.1: exists AND is not a duplicate of an existing index —
+    # compared on the normalized form, so rendering drift cannot mask a copy.
+    cur.execute("SELECT indexdef FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'review_items'")
+    siblings = [_normalize_indexdef(sibling[0]) for sibling in cur.fetchall()]
+    assert siblings.count(normalized) == 1, "the queue index must exist exactly once, not duplicated"
 
 
 def _assert_dropped_index(cur) -> None:

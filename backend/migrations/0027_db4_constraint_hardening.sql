@@ -102,11 +102,11 @@ $$;
 -- 0001:604-612). PostgreSQL has no ADD CONSTRAINT IF NOT EXISTS: pg_constraint
 -- DO-block guards are mandatory, not stylistic (F5) — do not copy bare ALTERs.
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_gt_revisions_challenge_version') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_gt_revisions_challenge_version' AND conrelid = 'gt.gt_revisions'::regclass) THEN
         ALTER TABLE gt.gt_revisions ADD CONSTRAINT fk_gt_revisions_challenge_version
             FOREIGN KEY (challenge_version_id) REFERENCES app.challenge_versions (id) ON DELETE RESTRICT;  -- SPEC §6.1 default: preserve immutable revision/audit history
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'uq_gt_revisions_challenge_version_revision_no') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'uq_gt_revisions_challenge_version_revision_no' AND conrelid = 'gt.gt_revisions'::regclass) THEN
         ALTER TABLE gt.gt_revisions ADD CONSTRAINT uq_gt_revisions_challenge_version_revision_no
             UNIQUE (challenge_version_id, revision_no);
     END IF;
@@ -121,11 +121,11 @@ DROP INDEX IF EXISTS gt.ix_gt_gt_revisions_challenge_version_id;
 -- execution_jobs.team_id FK EXISTS (0019:140): do not duplicate.
 -- execution_jobs.worker_id: PHANTOM column (absent, 0019:135-164): never add.
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_execution_leases_worker') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_execution_leases_worker' AND conrelid = 'app.execution_leases'::regclass) THEN
         ALTER TABLE app.execution_leases ADD CONSTRAINT fk_execution_leases_worker
             FOREIGN KEY (worker_id) REFERENCES app.execution_workers (worker_id) ON DELETE RESTRICT;  -- worker_id TEXT nullable preserved (0019:184; workers PK 0019:10)
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_execution_results_lease') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_execution_results_lease' AND conrelid = 'app.execution_results'::regclass) THEN
         ALTER TABLE app.execution_results ADD CONSTRAINT fk_execution_results_lease
             FOREIGN KEY (lease_id) REFERENCES app.execution_leases (lease_id) ON DELETE RESTRICT;  -- lease_id UUID nullable preserved (0019:202; leases PK 0019:180); stale results are retained evidence
     END IF;
