@@ -1,4 +1,4 @@
-# REVIEW_W0_ITER1_R2.md — Wave 0 review, iteration 1, reviewer R2 (fresh context)
+# REVIEW_W0_ITER1_R2.md - Wave 0 review, iteration 1, reviewer R2 (fresh context)
 
 > **Provenance note (orchestrator):** this file is a reconstruction of the iteration-1 R2
 > report. The orchestrator's task prompt mis-named that agent's output file as
@@ -8,12 +8,12 @@
 > from its final message. The four-pass evidence trail (iter1 R1, iter1 R2, iter2 R1,
 > iter2 R2) is thereby preserved; the incident is also recorded in WAVE_LOG.
 
-**Reviewer:** R2, iteration 1 — independent review with a fresh context (no prior exposure
+**Reviewer:** R2, iteration 1 - independent review with a fresh context (no prior exposure
 to this project or any other reviewer's report).
 **Reviewed:** branch `fix/db-4-event-scoped-state-integrity` (base `main` @ `22dadfe`, +
 TODO ownership commit `1473612`) and the Wave-0 artifact set under `docs/implementation/DB-4/`.
 
-**Verdict: SATISFIED-WITH-NITS — 0 blockers / 0 majors / 5 minors.**
+**Verdict: SATISFIED-WITH-NITS - 0 blockers / 0 majors / 5 minors.**
 
 **Independent verification summary:** re-derived every load-bearing fact: all three 0003
 unique constraints omit `event_id` with `event_id NOT NULL` FK present (0003:45/64/77,
@@ -24,7 +24,7 @@ nullable-no-FK (:184), `execution_results.lease_id UUID` nullable-no-FK (:202),
 `execution_workers.worker_id TEXT PRIMARY KEY` (:10); only one review_items index
 (0001:563); 25 migrations, 0005×2, no 0016, one 0025; migrate.sh glob/lock/PK mechanics;
 ~25 query-inventory cites in flow/levels/auto_submit/auth/workspace_submissions/jobs/
-level_submissions/admin_levels/workspace/review — **all accurate**. Canonical TODO scope
+level_submissions/admin_levels/workspace/review - **all accurate**. Canonical TODO scope
 fully mapped (email gated, gt_revisions, two real execution FKs, review index, Q1–Q38
 integration, Archit preserved; `challenge_commands.created_by` correctly excluded).
 PLAN's 0026 filename/deploy-order/preflights/Wave-3 gating/PG-honesty all sound; D-2
@@ -32,10 +32,10 @@ rationale sound with honestly stated residual risk.
 
 **Minor findings (as returned by the agent):**
 1. PLAN §6 transitional item 3 mischaracterized: `put_level_draft` 500
-   (INTERNAL_ERROR :491) is unreachable — the pointer gate at levels.py:454–459 raises
+   (INTERNAL_ERROR :491) is unreachable - the pointer gate at levels.py:454–459 raises
    4xx LEVEL_NOT_OPEN first; item 2's IntegrityError is pre-empted by init's assert
    (flow.py:129) on all member-derived callers.
-2. MIGRATION_RUNBOOK §1:23–24 preflight joins `l.id` — `execution_leases` has no `id`
+2. MIGRATION_RUNBOOK §1:23–24 preflight joins `l.id` - `execution_leases` has no `id`
    column (PK `lease_id`); snippet errors.
 3. RUNBOOK §5 constraint-name examples contradict PLAN §5's chosen names.
 4. DECISIONS D-4 defers worker_id FK typing to Wave 4 though the DDL is in-tree

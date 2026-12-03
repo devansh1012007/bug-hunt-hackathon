@@ -1,4 +1,4 @@
-# Orchestrator Prompt — DB-4 Database Integrity and Event-Scoped Participant State
+# Orchestrator Prompt - DB-4 Database Integrity and Event-Scoped Participant State
 
 This is the governing orchestrator contract for the DB-4 workstream, recorded in-repo so a
 future agent can resume without chat history. The implementation spec itself is `SPEC.md`
@@ -107,28 +107,28 @@ idempotency, test realism, rollback/forward-fix, documentation accuracy.
 
 ## 7. Waves
 
-- Wave 0 — baseline, ownership, data-risk inventory; planner + plan-reviewer cycle; two
+- Wave 0 - baseline, ownership, data-risk inventory; planner + plan-reviewer cycle; two
   review iterations over the plan/inventory; PR created.
-- Wave 1 — Archit coordination contract; owner question packet; explicit event-authority
+- Wave 1 - Archit coordination contract; owner question packet; explicit event-authority
   API design; tenant-aware login design (decision-gated); two review iterations.
-- Wave 2 — participant event-context/query integration: `flow.py`, `levels.py`,
+- Wave 2 - participant event-context/query integration: `flow.py`, `levels.py`,
   `auto_submit.py`, workspace/submission state paths, seed/fixture/E2E/repair paths;
   every query binds trusted event + user identity; deterministic event resolution; no
   unordered `LIMIT 1`; preserve pointer monotonicity, lock order, optimistic versions;
   multi-event isolation tests; two review iterations.
-- Wave 3 — email identity + tenant-aware registration/login, decision-gated; normalization,
+- Wave 3 - email identity + tenant-aware registration/login, decision-gated; normalization,
   tenant-scoped uniqueness, trusted tenant resolution, non-enumerating errors, duplicate/
   cross-tenant/concurrency tests. If owner decides global email: record and do not
   implement tenant-local index.
-- Wave 4 — `gt.gt_revisions` FK + `(challenge_version_id, revision_no)` unique; verify
+- Wave 4 - `gt.gt_revisions` FK + `(challenge_version_id, revision_no)` unique; verify
   each TODO execution FK against catalog (no invented columns, no duplicates; preserve
   `execution_jobs.team_id` if present); `review_items` status index if useful; catalog
   tests; two review iterations.
-- Wave 5 — integrated migration, fresh bootstrap + upgrade test, multi-event end-to-end,
+- Wave 5 - integrated migration, fresh bootstrap + upgrade test, multi-event end-to-end,
   foreign-tenant 404s, scoring/review/deadline/publication/execution unchanged,
   EXPLAIN/catalog verification, full suite + Ruff/Bandit/migration CI; two review
   iterations.
-- Wave 6 — docs, final adversarial pass, Archit attribution check, TODO/runbook sync,
+- Wave 6 - docs, final adversarial pass, Archit attribution check, TODO/runbook sync,
   exact-head CI and PR review reconciliation; do not mark complete with unresolved
   decisions.
 

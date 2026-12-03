@@ -5,9 +5,9 @@ implementation orchestrator acting within approved scope (interim rulings only; 
 behavior-defining is recorded as interim with an explicit upgrade path, and is surfaced in
 the PR description). Recommended defaults come from `SPEC.md` §2/§10.
 
-## Owner clarification packet (recorded 2026-12-03; delivered with the implementation PR — not yet sent)
+## Owner clarification packet (recorded 2026-12-03; delivered with the implementation PR - not yet sent)
 
-Status: **PENDING — the packet goes out with the Wave 0/1 implementation PR (opens after this
+Status: **PENDING - the packet goes out with the Wave 0/1 implementation PR (opens after this
 wave's two review iterations) and with the final report to the owner; it has NOT been sent yet
 as of this writing.** Work continued per SPEC §2 rules. These six questions with recommended
 answers are in the implementation PR description and in the final report to the owner. Until
@@ -15,33 +15,33 @@ answered, the items they gate stay blocked as noted; independent work proceeds.
 
 | # | Question | Recommended default | Status | Gates |
 | --- | --- | --- | --- | --- |
-| Q1 | Email identity: globally unique, or unique within a tenant? | Tenant-local ONLY if login gains a safe tenant-resolution mechanism (slug, never a raw unauthenticated UUID). Global answer → record decision, NO tenant-local index, raise retiring AUD-026 with the owner. Full consequences + preflight: AUTH_EMAIL_BRIEF.md §5/§4 | ANSWERED (recommended default) — **Activated 2026-12-04 under owner directive "fix everything in DB-4 scope"; pending owner ratification** (D-6) | Wave 3 activation: the `(tenant_id, lower(email))` unique index and any login contract change — ACTIVATED (0030 + LoginIn.tenant) |
-| Q2 | If tenant-local, what does a user enter/select at login? | Stable tenant slug/code (`app.tenants.slug`, unique today — `0001_init.sql:56-59`), resolved server-side; full option analysis: AUTH_EMAIL_BRIEF.md §3 | ANSWERED (recommended default) — **Activated 2026-12-04 under owner directive "fix everything in DB-4 scope"; pending owner ratification** (D-6) | Same as Q1 — ACTIVATED (additive `LoginIn.tenant`, non-enumerating) |
+| Q1 | Email identity: globally unique, or unique within a tenant? | Tenant-local ONLY if login gains a safe tenant-resolution mechanism (slug, never a raw unauthenticated UUID). Global answer → record decision, NO tenant-local index, raise retiring AUD-026 with the owner. Full consequences + preflight: AUTH_EMAIL_BRIEF.md §5/§4 | ANSWERED (recommended default) - **Activated 2026-12-04 under owner directive "fix everything in DB-4 scope"; pending owner ratification** (D-6) | Wave 3 activation: the `(tenant_id, lower(email))` unique index and any login contract change - ACTIVATED (0030 + LoginIn.tenant) |
+| Q2 | If tenant-local, what does a user enter/select at login? | Stable tenant slug/code (`app.tenants.slug`, unique today - `0001_init.sql:56-59`), resolved server-side; full option analysis: AUTH_EMAIL_BRIEF.md §3 | ANSWERED (recommended default) - **Activated 2026-12-04 under owner directive "fix everything in DB-4 scope"; pending owner ratification** (D-6) | Same as Q1 - ACTIVATED (additive `LoginIn.tenant`, non-enumerating) |
 | Q3 | Can one participant hold memberships in multiple events at once? | Yes (historical/multi-event support retained); explicit active-event selection with validated membership; never arbitrary `LIMIT 1` | PENDING | Final event-selection contract; see D-2 interim |
 | Q4 | Confirm Archit remains owner of the migration-0003 event-ID uniqueness DDL | Preserve the existing TODO §6 assignment | PENDING (evidence supports preserving; see ARCHIT_STATUS.md) | Any reassignment/absorption of his migration |
 | Q5 | Block worker deletion while lease/result history references it? | RESTRICT/NO ACTION; retain evidence; keep nullable refs nullable where lifecycle requires | PENDING (recommended default assumed for the migration draft; see D-3) | Final delete semantics in migration 0029 |
-| Q6 | Add adjacent `challenge_commands.created_by` FK to DB-4 or track separately? | Track separately unless owner includes it | INCLUDED — **Activated 2026-12-04 under owner directive "fix everything in DB-4 scope"; pending owner ratification** (D-6): `fk_challenge_commands_created_by` (RESTRICT) landed in 0030 | 0030 (migration 0030_db4_tenant_scoped_email.sql) |
+| Q6 | Add adjacent `challenge_commands.created_by` FK to DB-4 or track separately? | Track separately unless owner includes it | INCLUDED - **Activated 2026-12-04 under owner directive "fix everything in DB-4 scope"; pending owner ratification** (D-6): `fk_challenge_commands_created_by` (RESTRICT) landed in 0030 | 0030 (migration 0030_db4_tenant_scoped_email.sql) |
 
 ## Orchestrator interim rulings (within approved scope, dated)
 
-### D-1 (2026-12-03) — DB-4 execution-plane scope ruling from verified catalog evidence
+### D-1 (2026-12-03) - DB-4 execution-plane scope ruling from verified catalog evidence
 
 `SOURCE_MATRIX.md` (Wave-0 discovery, verified line-by-line against
 `backend/migrations/0019_execution_tables.sql`):
 
-- `execution_jobs.team_id` FK to `app.teams(id)` **already exists** (0019:140) — DB-4
+- `execution_jobs.team_id` FK to `app.teams(id)` **already exists** (0019:140) - DB-4
   will NOT add it again.
-- `execution_jobs.worker_id` is a **phantom column** — it does not exist in the schema and
-  no code reads it — DB-4 will NOT invent it.
+- `execution_jobs.worker_id` is a **phantom column** - it does not exist in the schema and
+  no code reads it - DB-4 will NOT invent it.
 - Genuinely missing and in scope: `execution_leases.worker_id` FK (0019:184, TEXT
-  nullable — see D-4 typing note) and `execution_results.lease_id` FK (0019:202, UUID
+  nullable - see D-4 typing note) and `execution_results.lease_id` FK (0019:202, UUID
   nullable).
 - Also genuinely missing per TODO §4: `gt.gt_revisions` FK to `app.challenge_versions(id)`
   and UNIQUE `(challenge_version_id, revision_no)`; a useful `app.review_items.status`
   index (none exists today; only `ix_app_review_items_submission_id`, 0001:563).
 - `challenge_commands.created_by` FK: NOT DB-4 scope absent owner answer (Q6).
 
-### D-2 (2026-12-03) — Interim deterministic event resolution (pending Q3)
+### D-2 (2026-12-03) - Interim deterministic event resolution (pending Q3)
 
 `_member()`-style membership lookups historically used unordered `LIMIT 1`. Interim
 ruling (referenced by PLAN.md rev 2 §6 + EVENT_AUTHORITY_DESIGN.md §2; must appear in the
@@ -53,31 +53,31 @@ PR description):
   app/workspace.py:501/572, submissions.py:154 (which also gains the missing tenant
   predicate), challenges.py:27 (which also gains the joined tm⋈t⋈e form), and
   auto_submit.py:353 (which filters by the stage's event). **ORDER BY and the noted
-  predicate additions only — every site's SELECT list is preserved verbatim**
+  predicate additions only - every site's SELECT list is preserved verbatim**
   (response shapes like `/v1/me`'s `team` row embed those lists verbatim).
 - Why: removes nondeterminism without changing the API contract for single-event
   participants (the overwhelmingly current case); a hard ambiguity error today would be an
   unapproved behavior change for any existing multi-event rows.
 - Residual risk (accepted, documented): a genuinely multi-event user is still served one
-  deterministically-chosen live event rather than an explicitly selected one — the
+  deterministically-chosen live event rather than an explicitly selected one - the
   wrong-event-silent risk is reduced from "arbitrary" to "deterministic", not eliminated.
 - Upgrade path (on Q3 answer): explicit active-event selection contract (validated
   membership + tenant check, intentional ambiguity error rather than silent pick), or an
   owner-approved at-most-one-active-membership constraint. The deterministic ORDER BY
   remains correct input for either.
 
-### D-3 (2026-12-03, renumbered again 2026-12-04 pre-merge — audit F-003) — Migration filename and single-file scope
+### D-3 (2026-12-03, renumbered again 2026-12-04 pre-merge - audit F-003) - Migration filename and single-file scope
 
 Devansh-owned schema work lands as one forward migration:
 `backend/migrations/0029_db4_constraint_hardening.sql`. **Numbering (renumber addendum
 2026-12-03, merge with main `9ed58ca`):** the file was drafted as `0026_db4_constraint_hardening.sql`
 (next number after the then-live `0025_level_ticket_results.sql`; the repo's intentional
 duplicate-number convention made a collision with Archit's `0025_event_scoped_flow_uniqueness.sql`
-harmless — disjoint objects, lexicographic glob application). Upstream main has since RENAMED
+harmless - disjoint objects, lexicographic glob application). Upstream main has since RENAMED
 `0025_level_ticket_results.sql` → `0026_level_ticket_results.sql` (its own duplicate-0025 fix),
 taking the 0026 slot; keeping the draft at 0026 would make `0026_db4_constraint_hardening.sql`
 apply lexicographically BEFORE `0026_level_ticket_results.sql` and fail closed on its
-`REVOKE … app.level_ticket_results` (table not yet created) — exactly the CI failure observed on
+`REVOKE … app.level_ticket_results` (table not yet created) - exactly the CI failure observed on
 the first post-merge push. The DB-4 migration therefore moved to **0027**, the next free number;
 its content was unchanged and untouched. Archit's `0025_event_scoped_flow_uniqueness.sql` is
 never renumbered. **Second renumber addendum (2026-12-04, audit F-003, same D-3 collision class):**
@@ -92,26 +92,26 @@ nullability preserved), and the review_items status index. Everything idempotent
 (`pg_constraint` guards / IF NOT EXISTS) with a fail-closed duplicate pre-check per the
 0004/0005 convention.
 
-### D-4 (2026-12-03, resolved 2026-12-03) — execution_leases.worker_id FK typing
+### D-4 (2026-12-03, resolved 2026-12-03) - execution_leases.worker_id FK typing
 
 `execution_workers` primary key is `worker_id TEXT` (0019:10) and `execution_leases.worker_id`
 is TEXT nullable (0019:184): types match directly, so migration 0029 adds
 `fk_execution_leases_worker FOREIGN KEY (worker_id) REFERENCES app.execution_workers(worker_id)
 ON DELETE RESTRICT` with the column left nullable. No coercion, no column rewrites.
 `execution_results.lease_id` (UUID, 0019:202) references `execution_leases(lease_id)`
-(UUID PK, 0019:180) — types match likewise.
+(UUID PK, 0019:180) - types match likewise.
 
 ## Answer log
 
-No direct owner answers to the six-question packet exist yet — the packet travels with
+No direct owner answers to the six-question packet exist yet - the packet travels with
 the implementation PR (opening after this wave's review iterations) and the final report;
 no response as of 2026-12-04. On 2026-12-04 the owner instead issued a written directive:
-"Fix everything in DB-4 scope — find the best fix, proceed with the recorded recommended
+"Fix everything in DB-4 scope - find the best fix, proceed with the recorded recommended
 defaults, record decisions." That directive is the activation authority for D-6 below;
 per SPEC §2 the activated decisions stay annotated "pending owner ratification" until the
 owner answers the packet itself.
 
-### D-5 (2026-12-03) — Adjacent-finding remediation inside migration 0029 (renumbered 2026-12-03 and again 2026-12-04; recorded, owner-notified)
+### D-5 (2026-12-03) - Adjacent-finding remediation inside migration 0029 (renumbered 2026-12-03 and again 2026-12-04; recorded, owner-notified)
 
 During Wave-4 integration, `test_seed_reset_safety` failed on the DB-4 branch. Root cause is a
 **pre-existing defect on main, reproduced on a pristine main migration chain with no DB-4
@@ -124,30 +124,30 @@ app tables by the dev_db.sh grant policy). This is a remediation required by PLA
 regression list (test_seed_reset_safety must be green), recorded here as an adjacent-finding
 fix rather than a silent scope absorption; the owner can move it to a separate follow-up if
 preferred. Second adjacent finding recorded in Wave 4: `seed.py --reset` deleted
-`app.challenge_versions` before `gt.gt_revisions` (latent until the new FK) — fixed by
+`app.challenge_versions` before `gt.gt_revisions` (latent until the new FK) - fixed by
 reordering the gt DELETE block before the app DELETE block (child-first within gt).
 
-### D-6 (2026-12-04, session wave3-activation) — Wave 3 activated under owner directive: Q1/Q2 answered with the recommended defaults, Q6 included
+### D-6 (2026-12-04, session wave3-activation) - Wave 3 activated under owner directive: Q1/Q2 answered with the recommended defaults, Q6 included
 
-The owner's 2026-12-04 directive ("Fix everything in DB-4 scope — find the best fix,
+The owner's 2026-12-04 directive ("Fix everything in DB-4 scope - find the best fix,
 proceed with the recorded recommended defaults, record decisions") activates the Wave-3
 recommendations recorded at Q1/Q2/Q6. Each activation stays annotated "pending owner
 ratification" until the owner answers the packet itself. What landed (files in
 WAVE_LOG's wave3-activation entry):
 
-- **Q1 — email identity: tenant-local.** `ix_app_users_tenant_email` UNIQUE
+- **Q1 - email identity: tenant-local.** `ix_app_users_tenant_email` UNIQUE
   `(tenant_id, lower(email))` replaces the global `ix_app_users_email`
   (`0030_db4_tenant_scoped_email.sql`; fail-closed within-tenant duplicate preflight per
   the 0004/0005/0029 convention, never auto-repair). AUTH_EMAIL_BRIEF.md §5 is the
   implemented design verbatim.
-- **Q2 — login tenant context: stable tenant slug, resolved server-side, non-enumerating.**
-  Additive optional `LoginIn.tenant` (slug only; never a raw unauthenticated UUID — a UUID
+- **Q2 - login tenant context: stable tenant slug, resolved server-side, non-enumerating.**
+  Additive optional `LoginIn.tenant` (slug only; never a raw unauthenticated UUID - a UUID
   string simply matches no slug and folds into the generic path). Explicit slug →
   server-side `app.tenants.slug` resolution + tenant-scoped user lookup; unknown slug →
   the same generic `AUTH_INVALID_CREDENTIALS` as a bad password. Slug omitted → the AEB
   §5.1 count-probe exactly: 0/1 matches → unchanged behavior; >1 → generic
-  invalid-credentials (fail closed — never an arbitrary row, AEB §7).
-- **Q6 — adjacent `challenge_commands.created_by` FK: included.** 0030 adds
+  invalid-credentials (fail closed - never an arbitrary row, AEB §7).
+- **Q6 - adjacent `challenge_commands.created_by` FK: included.** 0030 adds
   `fk_challenge_commands_created_by FOREIGN KEY (created_by) REFERENCES app.users(id)
   ON DELETE RESTRICT` (Q5's recorded delete default; the nullable column stays nullable).
   The directive's "everything in DB-4 scope" supersedes the prior "track separately"
@@ -156,23 +156,23 @@ WAVE_LOG's wave3-activation entry):
   index swap ship in one PR/deploy unit, so the forbidden ordering (index before
   tenant-aware login) cannot occur.
 - **Rate-limit key (AEB §5.2 requires the choice be recorded):** `login-u:{email}` stays
-  GLOBAL by email — the deliberate hardening alternative the brief sanctions: the
+  GLOBAL by email - the deliberate hardening alternative the brief sanctions: the
   per-email brute-force budget must not multiply out per named tenant, and the key must
   not leak whether any tenant exists.
 - **Session/tenant binding needed no machinery change:** `app.sessions` carries no tenant
   column; `Principal.tenant_id` is always re-derived from the resolved `app.users` row
   (`deps.get_principal`), so an explicit-tenant login binds exactly the same tenant
-  context non-tenant logins derive from — no mismatch is possible, nothing to redesign.
+  context non-tenant logins derive from - no mismatch is possible, nothing to redesign.
 - **Registration mapping:** the pre-existing `/auth/register` `IntegrityError` → 422
   "This email is already registered." handler now serves the within-tenant duplicate
   under the NEW index name (`ix_app_users_tenant_email`); cross-tenant duplicates no
   longer surface there at all (permitted by Q1's default). `models_app.User.email`'s
   stale ORM-level `unique=True`/`index=True` declaration was updated to match the
-  migrated schema (declarative metadata only — nothing runs `create_all`).
+  migrated schema (declarative metadata only - nothing runs `create_all`).
 - **Known deferral (out of this agent's file ownership):** the admin participant-create
   existing-account lookup (`admin.py:1191-1201`) stays global-by-email with its Python
-  tenant guard (AEB §5.3 wanted it tenant-scoped). It remains fail-safe — the guard
-  still rejects any cross-tenant match with a 4xx — but cross-tenant email reuse via
+  tenant guard (AEB §5.3 wanted it tenant-scoped). It remains fail-safe - the guard
+  still rejects any cross-tenant match with a 4xx - but cross-tenant email reuse via
   that endpoint is blocked at the app layer even though the index now allows it; the
   tenant-scoped rewrite belongs with the admin-router owner.
   **[SUPERSEDED 2026-12-04, same day]** The deferral landed in commit `3afb68a`
@@ -184,5 +184,5 @@ WAVE_LOG's wave3-activation entry):
   test_participant_email_registered_in_other_tenant_creates_fresh_local_account`
   (fails loud on a pre-0030 chain). Known follow-up (non-blocking, recorded for the
   DB-5 owner pass): the participant login "must be attached to a team" gate
-  (`routers/auth.py`) is not yet tenant-predicated — downstream queries all remain
+  (`routers/auth.py`) is not yet tenant-predicated - downstream queries all remain
   `p.tenant_id`-scoped and fail closed, so no boundary is crossed.

@@ -1,4 +1,4 @@
-# ARCHIT_STATUS.md — Archit's migration-0003 event-ID uniqueness work (Wave 0/1 discovery record)
+# ARCHIT_STATUS.md - Archit's migration-0003 event-ID uniqueness work (Wave 0/1 discovery record)
 
 Discovery run by the DB-4 orchestrator on 2026-12-03 via `gh` CLI against the fork
 (`devansh1012007/bug-hunt-hackathon`) and its upstream parent
@@ -10,14 +10,14 @@ preservation rule; nothing here was modified by DB-4.
 | Fact | Value |
 | --- | --- |
 | Archit branch | `fix/migration-0003-event-id-uniqueness` on `architgore050/bug-hunt-hackathon` |
-| PR | **#93 (upstream repo) — OPEN**, `Event-scope the migration-0003 flow uniqueness keys (0025, DB-4 slice)` |
+| PR | **#93 (upstream repo) - OPEN**, `Event-scope the migration-0003 flow uniqueness keys (0025, DB-4 slice)` |
 | Author | `architgore050` |
 | Base | upstream `main` |
 | Head SHA | `281b8a6117` (merge of upstream main back into the branch) |
 | Created / updated | 2026-12-02T13:41:55Z / 2026-12-02T15:35:04Z |
 | Reviews | none recorded yet on PR #93 |
 | Mergeable | UNKNOWN at fetch time |
-| TODO attribution | `TODO.md` §6 line 103: migration-0003 `event_id` uniqueness refactor "…remain open with a documented plan. …(being worked on by Archit)" — PRESERVED |
+| TODO attribution | `TODO.md` §6 line 103: migration-0003 `event_id` uniqueness refactor "…remain open with a documented plan. …(being worked on by Archit)" - PRESERVED |
 
 ## PR #93 changed files (as fetched)
 
@@ -67,7 +67,7 @@ His tests: `backend/tests/test_flow_uniqueness_event_scope.py` (300 lines; wired
 3. `levels.py` already carries his conflict-target fix; DB-4's further `levels.py` edits
    must build on it, not revert it. DB-4 branch does not yet include his commit (it lives
    on his open PR); when integrating locally for testing, merge his branch into a
-   throwaway integration branch only — never push that as the DB-4 PR head.
+   throwaway integration branch only - never push that as the DB-4 PR head.
 4. Deploy order: his migration must land before/with any code that assumes the new keys;
    DB-4's query changes are written so they compile against current main but fully
    activate with the new keys (see PLAN.md for the exact ordering strategy).

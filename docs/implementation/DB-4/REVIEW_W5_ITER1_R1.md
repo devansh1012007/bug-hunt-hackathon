@@ -1,4 +1,4 @@
-# REVIEW W5 ITER1 R1 — fresh-context review of Wave 5 (Archit-integration evidence + transitional-test retirement)
+# REVIEW W5 ITER1 R1 - fresh-context review of Wave 5 (Archit-integration evidence + transitional-test retirement)
 
 **Reviewer:** R1, iteration 1. **Independent fresh context:** no prior exposure to this project, no other
 reviewer's report read. **Scope:** commit `1c305b1` on `fix/db-4-event-scoped-state-integrity`
@@ -12,7 +12,7 @@ env plumbing, PLAN.md §3 Wave 5 / F7 rules / §7 test 2b; `git diff`/`ls-tree` 
 Live PostgreSQL (local cluster 127.0.0.1:5434, PG 17, `pgadmin` trust, binaries
 `/home/z/my-project/tools/pg17/bin`):
 
-- **PR-branch DB `bughunt_test` (26-chain, 0 `ux_` keys — read-verified before and after):**
+- **PR-branch DB `bughunt_test` (26-chain, 0 `ux_` keys - read-verified before and after):**
   `CI_PREPARED_DB=1 python -m pytest tests/test_db4_transitional_premerge.py -q` →
   **4 passed in 4.91s** (exactly as required; the gate correctly does NOT skip on old keys).
 - **Gate dual behavior, both directions, empirically:**
@@ -32,11 +32,11 @@ Live PostgreSQL (local cluster 127.0.0.1:5434, PG 17, `pgadmin` trust, binaries
   - The integration branch's UNGATED copy of the transitional file → **3 failed, 1 passed**,
     and the three failures are exactly `test_multi_membership_user_gets_deterministic_4xx_never_500`,
     `test_event_a_rows_untouched_by_the_multi_membership_4xx_paths`,
-    `test_mixed_rows_draft_save_gets_deterministic_4xx_never_500` — precisely the WAVE_LOG's
+    `test_mixed_rows_draft_save_gets_deterministic_4xx_never_500` - precisely the WAVE_LOG's
     "3 failures = the transitional pre-merge tests" (control-user test still passes, counted
     among the passers, matching "152 passed + 3 failed").
   - The PR-branch GATED copy of the same file against the same 27-chain DB → **1 skipped**
-    (module gate, correct reason) — the exact "new-keys chain → module skip" dual-behavior claim.
+    (module gate, correct reason) - the exact "new-keys chain → module skip" dual-behavior claim.
 - Git evidence: `git log tmp/db4-w5-integration --oneline -3` → merge `68988fd` (parents
   `74e920a` + `281b8a6117`, conflict list = TODO.md only);
   `git diff 74e920a..tmp/db4-w5-integration --stat` → his six files (ci.yml, TODO.md, levels.py,
@@ -45,33 +45,33 @@ Live PostgreSQL (local cluster 127.0.0.1:5434, PG 17, `pgadmin` trust, binaries
   the only hunk change is his conflict-target flip at :485); PR branch has NO `event_scoped` /
   `flow_uniqueness` file (`ls-tree -r | rg` empty), `git diff main...fix/db-4-… --
   backend/migrations/` shows ONLY `0026_db4_constraint_hardening.sql` (main=25, PR=26,
-  integration=27 — arithmetic consistent), and PR `levels.py:481` is still
+  integration=27 - arithmetic consistent), and PR `levels.py:481` is still
   `ON CONFLICT (author_id, level_no) DO NOTHING` (inside the :479-485 span).
-  No remote ref contains `68988fd` and no `origin/tmp/db4-w5-integration` exists —
+  No remote ref contains `68988fd` and no `origin/tmp/db4-w5-integration` exists -
   **never pushed**; `origin/fix/db-4-…` head is `74e920a`, so the merge is not the PR head.
 
-## Verdict: SATISFIED — 0 BLOCKER / 0 MAJOR / 2 MINOR (+1 informational)
+## Verdict: SATISFIED - 0 BLOCKER / 0 MAJOR / 2 MINOR (+1 informational)
 
 ## Review-question answers (task 1–5)
 
 1. **The key-gate is correct on all four required properties.** (a) It queries *exactly* the
-   three names Archit's 0025 actually creates — I read his migration's three guarded
+   three names Archit's 0025 actually creates - I read his migration's three guarded
    `ADD CONSTRAINT ux_participant_pointers_event_user / ux_participant_progress_event_user_level /
    ux_level_drafts_event_author_level` statements and confirmed them in the live 27-chain
    catalog; `count(*) = 3` means a partial state runs the tests instead of skipping (loud, not
    silent). (b) The skip reason names the supersession and the successor file verbatim. (c) The
    skip is reachable only when all three keys exist (empirically: absent → 4 passed; present →
    module skip). (d) DB-unreachable is handled `except (psycopg.OperationalError, OSError) →
-   False` — the gate fails open to "run the tests", so an unreachable DB surfaces as test
+   False` - the gate fails open to "run the tests", so an unreachable DB surfaces as test
    failures, never as a silent skip (empirically: dead-port ADMIN_URL → 4 passed on the real
    DB). Env plumbing is sound: conftest sets `DATABASE_URL_ADMIN` (from `TEST_DB`/`PGPORT`)
    before module import, the gate's `.replace("+psycopg", "")` yields a valid psycopg DSN, and
    the `?options=-c%20timezone%3DUTC` suffix is accepted. Required run on the current PR-branch
-   DB: **4 passed** — exactly as the task demanded.
+   DB: **4 passed** - exactly as the task demanded.
 2. **WAVE_LOG Wave-5 section is internally consistent, and its load-bearing numbers reproduce.**
    27 = 26 + his (ls-tree count, fresh-DB apply count, both 0025s + 0026 coexisting; the
    `e` < `l` ordering claim matches `migrate.sh`'s glob-order + filename-PK tracking). The
-   "3 failed transitional" = the documented retirement — reproduced exactly (the three
+   "3 failed transitional" = the documented retirement - reproduced exactly (the three
    multi-membership tests fail under the new keys because the swallowed inserts now SUCCEED;
    the control-user test passes). Dual-behavior claims reproduced in both directions.
    "6/6" and "7/7" match the files' actual test counts and pass fresh. The PLAN §3 Wave-5 /
@@ -85,7 +85,7 @@ Live PostgreSQL (local cluster 127.0.0.1:5434, PG 17, `pgadmin` trust, binaries
    his test to a shard (all four DB-4/flow files present); levels.py auto-merge preserved both
    sides (only his hunk differs from our Wave-4 head).
 4. **PR-branch purity holds.** Only `0026` in the migrations diff vs main; his migration and his
-   tests absent from the PR branch; conflict target still `(author_id, level_no)` at :481 — so
+   tests absent from the PR branch; conflict target still `(author_id, level_no)` at :481 - so
    the flip correctly rides his PR (PLAN §5 note: an event-scoped target pre-merge would break
    current-main CI with "no unique or exclusion constraint matching").
 5. **Honest closure: yes.** Every testable claim survived independent reproduction, including a
@@ -95,12 +95,12 @@ Live PostgreSQL (local cluster 127.0.0.1:5434, PG 17, `pgadmin` trust, binaries
 ## Findings (numbered)
 
 1. **MINOR (doc accuracy, WAVE_LOG:330):** "The integration branch is deleted after evidence
-   capture" — it is not: `tmp/db4-w5-integration` (68988fd) still exists locally, and the review
+   capture" - it is not: `tmp/db4-w5-integration` (68988fd) still exists locally, and the review
    cycle itself depends on it staying inspectable. Reword to future tense ("deleted after the
    review window closes") or delete the branch once iterations finish; as written the sentence
    is false at review time.
 2. **MINOR (throwaway-branch-only, TODO.md in `68988fd`):** the TODO.md conflict resolution left
-   a stray single-character line `D` above the "DB-4. Constraint and index hardening" bullet —
+   a stray single-character line `D` above the "DB-4. Constraint and index hardening" bullet -
    a merge-editor artifact. Cosmetic, confined to the never-pushed branch; no action needed
    beyond awareness (if the branch is ever regenerated, resolve without the stray line).
 3. **Informational:** "his PR #93 still OPEN" is not verifiable from git alone offline
@@ -111,7 +111,7 @@ Live PostgreSQL (local cluster 127.0.0.1:5434, PG 17, `pgadmin` trust, binaries
 
 ## Closeable answer
 
-**Yes — Wave 5 closes honestly.** The gate is correct and proven dual-behavioral
+**Yes - Wave 5 closes honestly.** The gate is correct and proven dual-behavioral
 (old-keys: 4 passed on the live PR DB; new-keys: module-level skip with the supersession
 reason, reproduced both on a synthetic three-name catalog and on a genuine fresh 27-chain
 integration DB); the 27-migration chain, 6/6, 7/7 and the 3-failure retirement all reproduced

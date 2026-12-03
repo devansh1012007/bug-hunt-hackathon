@@ -25,14 +25,14 @@ execution_workers / execution_jobs / execution_leases / execution_results  ─�
 
 | Object | Current (verified cite) | DB-4 target | Owner |
 | --- | --- | --- | --- |
-| `app.users` email | `ix_app_users_email` UNIQUE (`email`) — plain, global (0001:519) | `(tenant_id, lower(email))` unique **only after owner Q1/Q2** + login tenant resolution first | Devansh (gated) |
-| `app.participant_pointers` | UNIQUE `participant_pointers_user_id_key (user_id)` (0003:45) | `ux_participant_pointers_event_user (event_id, user_id)` + replacement `ix_app_participant_pointers_user_id` | **Archit (PR #93 / migration 0025)** — never duplicated by DB-4 |
+| `app.users` email | `ix_app_users_email` UNIQUE (`email`) - plain, global (0001:519) | `(tenant_id, lower(email))` unique **only after owner Q1/Q2** + login tenant resolution first | Devansh (gated) |
+| `app.participant_pointers` | UNIQUE `participant_pointers_user_id_key (user_id)` (0003:45) | `ux_participant_pointers_event_user (event_id, user_id)` + replacement `ix_app_participant_pointers_user_id` | **Archit (PR #93 / migration 0025)** - never duplicated by DB-4 |
 | `app.participant_progress` | UNIQUE `participant_progress_user_id_level_no_key (user_id, level_no)` (0003:64) | `ux_participant_progress_event_user_level (event_id, user_id, level_no)` | **Archit** |
 | `app.level_drafts` | UNIQUE `level_drafts_author_id_level_no_key (author_id, level_no)` (0003:77) | `ux_level_drafts_event_author_level (event_id, author_id, level_no)` | **Archit** |
 | `gt.gt_revisions` | no FK to `app.challenge_versions`; no `(challenge_version_id, revision_no)` unique (0001:604-612) | FK → `app.challenge_versions(id)` **RESTRICT** + unique `(challenge_version_id, revision_no)`, duplicate/orphan preflight | Devansh (migration 0029) |
-| `execution_jobs.team_id` | **FK to app.teams(id) EXISTS** (0019:140) | unchanged — no duplicate | (already correct) |
-| `execution_jobs.worker_id` | **column does not exist** (0019:135-164) | nothing — never invented | (scope ruling D-1) |
-| `execution_leases.worker_id` | TEXT, nullable, no FK (0019:184) | FK → `app.execution_workers(worker_id)` (RESTRICT, stays nullable; types match TEXT PK, 0019:10 — resolved in DECISIONS D-4) | Devansh (0029) |
+| `execution_jobs.team_id` | **FK to app.teams(id) EXISTS** (0019:140) | unchanged - no duplicate | (already correct) |
+| `execution_jobs.worker_id` | **column does not exist** (0019:135-164) | nothing - never invented | (scope ruling D-1) |
+| `execution_leases.worker_id` | TEXT, nullable, no FK (0019:184) | FK → `app.execution_workers(worker_id)` (RESTRICT, stays nullable; types match TEXT PK, 0019:10 - resolved in DECISIONS D-4) | Devansh (0029) |
 | `execution_results.lease_id` | UUID, nullable, no FK (0019:202) | FK → `app.execution_leases(lease_id)` (RESTRICT/NO ACTION, stays nullable; leases PK `lease_id`, 0019:180) | Devansh (0029) |
 | `app.review_items` status | no status index; only `ix_app_review_items_submission_id` (0001:563) | smallest useful status index matching the real queue SQL (predicate/EXPLAIN-verified) | Devansh (0029) |
 | `app.challenge_commands.created_by` | missing FK (adjacent finding) | NOT DB-4 scope (owner Q6) | separate finding |
@@ -62,7 +62,7 @@ Archit PR #93 lands:    0025_event_scoped_flow_uniqueness.sql                   
 main renames:           0025_level_ticket_results.sql -> 0026_level_ticket_results.sql   (9ed58ca, 2026-12-03)
 origin/main advances:   0026_level_artifact_scoring.sql + 0027_submission_ticket_result_bounds.sql
                         (double-books 0026 and consumes the 0027 slot)
-Devansh DB-4 adds:      0029_db4_constraint_hardening.sql                       (authored 0026, moved to 0027 by D-3, renumbered to 0029 pre-merge — audit F-003)
+Devansh DB-4 adds:      0029_db4_constraint_hardening.sql                       (authored 0026, moved to 0027 by D-3, renumbered to 0029 pre-merge - audit F-003)
 Devansh DB-4 adds:      0030_db4_tenant_scoped_email.sql                       (authored 0028, renumbered with the pair)
 ```
 
@@ -70,7 +70,7 @@ Devansh DB-4 adds:      0030_db4_tenant_scoped_email.sql                       (
   `app.level_ticket_results` table created by `0026_level_ticket_results.sql` is the F-D-06/07
   drift remediation, DECISIONS D-5). The lexicographic glob order is now LOAD-BEARING: 0029 must
   sort after 0026_level_ticket (the REVOKE needs the table; it also must sort after main's
-  0027_submission_ticket_result_bounds for slot sanity, which 0029 trivially does) — which is
+  0027_submission_ticket_result_bounds for slot sanity, which 0029 trivially does) - which is
   exactly why the draft's original `0026_` name had to move to `0027` once main's rename took the
   0026 slot (at `0026_db4…` vs `0026_level_ticket…` the glob put the REVOKE first and CI failed
   closed, WAVE_LOG second-merge addendum), and why the pair moved again to 0029/0030 once main
@@ -79,7 +79,7 @@ Devansh DB-4 adds:      0030_db4_tenant_scoped_email.sql                       (
 - Query code (Wave 2) is written to be correct under BOTH the old keys (predicates
   event-scoped; bare `ON CONFLICT DO NOTHING` idempotency in flow.py inserts) and the new
   keys (the levels.py draft-upsert conflict target flips only at Wave 5 Archit
-  integration — see PLAN.md §6 transitional-semantics subsection for the exact statement
+  integration - see PLAN.md §6 transitional-semantics subsection for the exact statement
   behavior under each schema).
 
 ## 5. Known data-risk preflights (all fail-closed, never destructive)
@@ -91,19 +91,19 @@ Devansh DB-4 adds:      0030_db4_tenant_scoped_email.sql                       (
 | duplicate lower(email) within tenant / cross-tenant; NULL tenant_id; case-debt | AUTH_EMAIL_BRIEF.md preflight SQL | Blocked behind Q1/Q2; index is the LAST artifact to land |
 | duplicate (event_id,user...) groups in the three participant tables | Archit's own 0025 pre-check | His migration's concern; DB-4 re-verifies on integration |
 
-## 6. ix_app_review_items_active_queue — EXPLAIN service-range record (Wave 4 evidence)
+## 6. ix_app_review_items_active_queue - EXPLAIN service-range record (Wave 4 evidence)
 
 Queue SQL (review.py:88 default `status IN ('open','claimed')` + :118 ORDER BY
-`priority, created_at, id` + :104 keyset tuple) — the index's key + predicate match exactly.
+`priority, created_at, id` + :104 keyset tuple) - the index's key + predicate match exactly.
 Shapes recorded on the disposable PG (3200 synthetic queue rows; WAVE_LOG):
 
 | Query shape | Relation to the partial predicate | Observed plan |
 | --- | --- | --- |
-| (a) default queue (status IN ('open','claimed') + ORDER BY index key) | inside — the target | **Index Only Scan using ix_app_review_items_active_queue** |
+| (a) default queue (status IN ('open','claimed') + ORDER BY index key) | inside - the target | **Index Only Scan using ix_app_review_items_active_queue** |
 | (b) explicit `status = 'resolved'` (review.py:83-85) | outside ('resolved' ∉ predicate) | Seq Scan (by design) |
-| (c) `claimed_by = :u` stacked on the default status filter (review.py:89-95) | INSIDE — the default filter implies the predicate | Index Scan on the partial index + filter (usable) |
+| (c) `claimed_by = :u` stacked on the default status filter (review.py:89-95) | INSIDE - the default filter implies the predicate | Index Scan on the partial index + filter (usable) |
 | (d) admin counts: `status='open'` (admin.py:2716) / `status IN ('open','in_review')` (admin.py:3320) | 'open' implies the predicate; the in_review variant does not | planner-economics-dependent (Seq Scan at small scale; counts stay cheap either way) |
 
 The earlier WAVE_LOG/iteration-1 wording that called shape (c) "outside the predicate" was
-wrong (corrected in WAVE_LOG); the index serves the queue's default and claimed_by shapes —
-its design target — and (b)/(d-in_review) are deliberately outside.
+wrong (corrected in WAVE_LOG); the index serves the queue's default and claimed_by shapes -
+its design target - and (b)/(d-in_review) are deliberately outside.

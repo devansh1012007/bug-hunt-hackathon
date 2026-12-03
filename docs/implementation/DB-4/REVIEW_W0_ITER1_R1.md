@@ -1,8 +1,8 @@
-# REVIEW_W0_ITER1_R1.md — Wave 0 iteration 1, reviewer R1 (fresh context)
+# REVIEW_W0_ITER1_R1.md - Wave 0 iteration 1, reviewer R1 (fresh context)
 
 **Reviewer:** R1, independent code reviewer, brand-new context (no prior exposure to this
 workstream). Review-only role: the single write from this review is this file.
-**Reviewed:** branch `fix/db-4-event-scoped-state-integrity`, base `main` @ `22dadfe4fd9a2ca800b582867abd5ff6a0bf1f81`, one commit on top (`1473612`, TODO ownership wording — the branch's only git change), plus the untracked Wave-0 artifact set under `docs/implementation/DB-4/` (SPEC, PROMPT, STATUS, ARCHIT_STATUS, SOURCE_MATRIX, AUTH_EMAIL_BRIEF, QUERY_MAP, PLAN rev 2, PLAN_REVIEW, DECISIONS, SCHEMA_MAP, MIGRATION_RUNBOOK, WAVE_LOG).
+**Reviewed:** branch `fix/db-4-event-scoped-state-integrity`, base `main` @ `22dadfe4fd9a2ca800b582867abd5ff6a0bf1f81`, one commit on top (`1473612`, TODO ownership wording - the branch's only git change), plus the untracked Wave-0 artifact set under `docs/implementation/DB-4/` (SPEC, PROMPT, STATUS, ARCHIT_STATUS, SOURCE_MATRIX, AUTH_EMAIL_BRIEF, QUERY_MAP, PLAN rev 2, PLAN_REVIEW, DECISIONS, SCHEMA_MAP, MIGRATION_RUNBOOK, WAVE_LOG).
 **Method:** full read of all 13 docs + the TODO diff; ~60 direct file:line verifications in `backend/migrations/`, `backend/app/`, `backend/tests/conftest.py`, `scripts/migrate.sh`, `scripts/dev_db.sh`, `.github/workflows/ci.yml`, `pytest.ini`, frontend login files; internal-consistency pass (PLAN rev 2 vs PLAN_REVIEW F1–F10; DECISIONS D-1/D-2 vs SOURCE_MATRIX/QUERY_MAP; SCHEMA_MAP vs ARCHIT_STATUS vs real 0003 auto-named constraints; MIGRATION_RUNBOOK vs `scripts/migrate.sh`); scope/ownership pass against TODO.md:127–135 and §6 line 103; restart-handoff pass.
 
 ---
@@ -23,7 +23,7 @@ on first use or mislead a restarting agent; none blocks Wave 2 entry.
 
 1. **[MINOR] MIGRATION_RUNBOOK.md §1 (execution-results orphan preflight, line 23)**
    - **Claim:** `SELECT count(*) FROM app.execution_results r LEFT JOIN app.execution_leases l ON l.id = r.lease_id WHERE r.lease_id IS NOT NULL AND l.id IS NULL;`
-   - **Verification:** `app.execution_leases` has **no `id` column** — its PK is `lease_id`
+   - **Verification:** `app.execution_leases` has **no `id` column** - its PK is `lease_id`
      (`backend/migrations/0019_execution_tables.sql:180`). The join key `l.id` does not
      exist; run verbatim the preflight raises `column l.id does not exist` instead of
      returning an orphan count. `PLAN.md` §5 (line 143) has the correct form
@@ -37,24 +37,24 @@ on first use or mislead a restarting agent; none blocks Wave 2 entry.
 2. **[MINOR] MIGRATION_RUNBOOK.md §5 (post-apply operational checks) vs PLAN.md §5**
    - **Claim:** runbook checks constraint names `gt_revisions_challenge_version_id_fkey`,
      `ux_gt_revisions_version_revision`, … (marked "final names in 0026").
-   - **Verification:** PLAN.md §5 DDL sketch fixes different concrete names —
+   - **Verification:** PLAN.md §5 DDL sketch fixes different concrete names -
      `fk_gt_revisions_challenge_version`, `uq_gt_revisions_challenge_version_revision_no`,
      `fk_execution_leases_worker`, `fk_execution_results_lease`,
-     `ix_app_review_items_active_queue` — and PLAN §7 test 1 asserts those exact names.
+     `ix_app_review_items_active_queue` - and PLAN §7 test 1 asserts those exact names.
      A fresh Wave-4 implementer cross-checking the runbook would look for the wrong names.
    - **Required fix:** replace the runbook placeholders with PLAN §5's names, or make the
      runbook explicitly defer: "names per PLAN.md §5 DDL sketch (authoritative)".
 
 3. **[MINOR] SCHEMA_MAP.md §2 (`execution_results.lease_id` row)**
    - **Claim:** target "FK → `execution_leases(id)`".
-   - **Verification:** same column slip as finding 1 — the referenced key is
+   - **Verification:** same column slip as finding 1 - the referenced key is
      `execution_leases(lease_id)` (0019:180); PLAN.md §5:176 is correct.
    - **Required fix:** correct the target column in the SCHEMA_MAP row (and audit the
-     neighboring rows: `execution_leases.worker_id` "workers key" is intentionally pending D-4 — fine).
+     neighboring rows: `execution_leases.worker_id` "workers key" is intentionally pending D-4 - fine).
 
 4. **[MINOR] DECISIONS.md (owner-packet status wording) vs STATUS.md**
    - **Claim:** "Owner clarification packet (asked once, together, 2026-12-03). Status:
-     PENDING — **sent with the Wave 0/1 PR**."
+     PENDING - **sent with the Wave 0/1 PR**."
    - **Verification:** STATUS.md:7 says "PR: not yet opened (Wave 0/1 gate…)". A packet cannot
      have been sent with a PR that does not exist; the owner has not in fact been asked yet.
      A restarting agent could conclude the owner is already non-responsive rather than
@@ -63,11 +63,11 @@ on first use or mislead a restarting agent; none blocks Wave 2 entry.
      PENDING-UNASKED" (or actually open the PR + send the packet before Wave 1 exits).
 
 Cosmetic (not numbered): QUERY_MAP header says `levels.py (1695 lines)`; actual `wc -l` =
-1694 — off-by-one with zero impact on any line cite (all sampled cites verified true).
+1694 - off-by-one with zero impact on any line cite (all sampled cites verified true).
 Remote-state claims (Archit upstream PR #93 details, fork PRs #67/#68/#69, upstream sync
 `e04def4`) could not be re-verified from this reviewer sandbox (no authenticated `gh`
 here); they rest on ARCHIT_STATUS's recorded 2026-12-03 fetch, and the plan itself
-mandates re-verification at Wave 5 (ASSUMPTION-1) — acceptable, not a finding.
+mandates re-verification at Wave 5 (ASSUMPTION-1) - acceptable, not a finding.
 
 ---
 
@@ -87,7 +87,7 @@ mandates re-verification at Wave 5 (ASSUMPTION-1) — acceptable, not a finding.
 | 10 | `execution_results.lease_id UUID` nullable no FK at 0019:202 | TRUE | 0019:202 |
 | 11 | `execution_workers.worker_id TEXT PRIMARY KEY` at 0019:10 | TRUE | 0019:10 |
 | 12 | `challenge_commands.created_by UUID` nullable no FK at 0019:129 (SM T1 #9 adjacent) | TRUE | 0019:129 |
-| 13 | `flow.get_pointer`/:59–71 and `get_pointer_for_update`/:74–88 predicates user-only (QM T1, PLAN Q1/Q2) | TRUE | flow.py:63, :80 — `WHERE user_id = CAST(:u AS uuid)` (FOR UPDATE on the latter) |
+| 13 | `flow.get_pointer`/:59–71 and `get_pointer_for_update`/:74–88 predicates user-only (QM T1, PLAN Q1/Q2) | TRUE | flow.py:63, :80 - `WHERE user_id = CAST(:u AS uuid)` (FOR UPDATE on the latter) |
 | 14 | `init_participant_flow` INSERTs carry `event_id` + bare `ON CONFLICT DO NOTHING` at flow.py:107/115/124; `assert ptr is not None` at :129 (F1 crash mode) | TRUE | flow.py:103–127, :129 |
 | 15 | `advance_pointer` UPDATE user-only (~141); `set_level_status` UPDATE user-only (160–168); defensive INSERT…SELECT has NO ON CONFLICT and derives event via user-global pointer subquery at :176 (F1 crash mode 2) | TRUE | flow.py:141–142, 160–168, 172–186 |
 | 16 | `get_level_status` (:189–194) / `get_all_progress` (:197–209) user-only | TRUE | flow.py:191, 201 |
@@ -110,12 +110,12 @@ mandates re-verification at Wave 5 (ASSUMPTION-1) — acceptable, not a finding.
 | 33 | `level_submissions._compute_diff_from_draft` user+level only (108–115) | TRUE | level_submissions.py:108–115 |
 | 34 | `tenancy.require_event_in_tenant` = event row by explicit id + tenant (tenancy.py:65–84) | TRUE | tenancy.py:65–84 |
 | 35 | `get_principal` derives `tenant_id` server-side (deps.py:195–225) | TRUE | deps.py:194–225 |
-| 36 | migrate.sh: lexicographic glob (:53), per-file BEGIN/COMMIT (:60–63), session advisory lock 8675309 (:49), filename-PK tracking (:40) — RUNBOOK §2 & PLAN §0 claims | TRUE | scripts/migrate.sh:40, 49, 53, 60–63 |
+| 36 | migrate.sh: lexicographic glob (:53), per-file BEGIN/COMMIT (:60–63), session advisory lock 8675309 (:49), filename-PK tracking (:40) - RUNBOOK §2 & PLAN §0 claims | TRUE | scripts/migrate.sh:40, 49, 53, 60–63 |
 | 37 | 25 migration files, no 0016, duplicate 0005 ×2, one 0025 (SM T2) | TRUE | `ls backend/migrations` = 25 files as listed |
-| 38 | `team_members` UNIQUE (team_id, user_id) only — multi-event membership structurally possible (0001:401–411, F1 basis) | TRUE | 0001_init.sql:401–411 |
+| 38 | `team_members` UNIQUE (team_id, user_id) only - multi-event membership structurally possible (0001:401–411, F1 basis) | TRUE | 0001_init.sql:401–411 |
 | 39 | conftest PGPORT default 5434; local bootstrap dev_db.sh+migrate.sh; NO skip markers; `CI_PREPARED_DB=1` skip (conftest.py:71–90) | TRUE | conftest.py:25, 80–81, 83–90; grep pytest.skip → none |
 | 40 | ci.yml `CI_PREPARED_DB` (:152–156), `postgres:17-alpine` service (:159–172), unreferenced-test guard (:249–259); pytest.ini:3 timeout=120 | TRUE | ci.yml:152–156, 159–172, 249–259; pytest.ini:3 |
-| 41 | review queue default filter `ri.status IN ('open','claimed')` (:83–88) + `ORDER BY ri.priority, ri.created_at, ri.id LIMIT :n` (:118) — partial index matches exactly | TRUE | review.py:83–88, 118 |
+| 41 | review queue default filter `ri.status IN ('open','claimed')` (:83–88) + `ORDER BY ri.priority, ri.created_at, ri.id LIMIT :n` (:118) - partial index matches exactly | TRUE | review.py:83–88, 118 |
 | 42 | Status-filtered admin counts admin.py:2716 `status='open'`, :3320 `IN ('open','in_review')` | TRUE | admin.py:2716, 3320 |
 | 43 | review_items submission_id index also serves review.py:166, evaluator.py:259, levels.py:765 | TRUE | review.py:164–168, evaluator.py:259, levels.py:765 |
 | 44 | seed: single tenant `'sdc-vitb'` (:717); reset deletes the three tables (~659–661); `init_participant_flow(s, event_id, uid)` at :985 | TRUE | seed.py:717, 659–661, 985 |
@@ -130,7 +130,7 @@ mandates re-verification at Wave 5 (ASSUMPTION-1) — acceptable, not a finding.
 | 53 | Branch git state: base main @ `22dadfe4fd9…`, single commit `1473612` (TODO ownership wording only, preserves Archit) | TRUE | `git log main..HEAD` = 1 commit; diff shown in review |
 | 54 | PLAN rev 2 folds PLAN_REVIEW F1–F10 | TRUE | F1→§6 transitional subsection; F2→§6 D-2 record + Wave-1 task 2; F3→§7 test 2 + Wave-2; F4→§7 test 1b + Wave-4; F5→§5 DO-block guards; F6→§5 guarded DROP INDEX; F7→§3 Wave 5 (1b) + §8 risk 1; F8→§6 explicit statement; F9→§5 shape matrix (a)–(d); F10→§8 mechanism + Wave-4 exit criterion |
 | 55 | DECISIONS D-1/D-2 match SM/QM evidence | TRUE | D-1 = SM T1 #3–#7 (all verified above); D-2's five sites = QM sibling-resolver list, all five verified (rows 19/25/28/29) |
-| 56 | SCHEMA_MAP vs ARCHIT_STATUS constraint names (ux_* new keys, auto-named old keys) — internally consistent | TRUE | SCHEMA_MAP §2 = ARCHIT_STATUS migration contract = QUERY_MAP target table |
+| 56 | SCHEMA_MAP vs ARCHIT_STATUS constraint names (ux_* new keys, auto-named old keys) - internally consistent | TRUE | SCHEMA_MAP §2 = ARCHIT_STATUS migration contract = QUERY_MAP target table |
 
 **Spot-check score: 56/56 verified TRUE** (plus finding 1's runbook `l.id` column error and the
 1695-vs-1694 line-count trivia, counted as findings/cosmetic, not sampled claims).
@@ -148,12 +148,12 @@ mandates re-verification at Wave 5 (ASSUMPTION-1) — acceptable, not a finding.
 - **Archit ownership:** no doc or plan item touches his three participant unique keys, his
   migration file, or 0003. PLAN §5 has the explicit exclusion; SCHEMA_MAP/DECISIONS D-3
   repeat it; the branch's only change to TODO.md *adds* Devansh's assignment while
-  preserving the §6 Archit attribution verbatim. The one borderline wording — PLAN §6
+  preserving the §6 Archit attribution verbatim. The one borderline wording - PLAN §6
   "applying the identical one-line change in the integration commit" for the not-merged
-  case — is consistent with Wave 5 (3)'s throwaway-integration-branch rule (levels.py:479
+  case - is consistent with Wave 5 (3)'s throwaway-integration-branch rule (levels.py:479
   is a Devansh-owned integration surface per SPEC §3.1; his DDL is never re-authored).
   No violation found.
-- **Tree support:** no doc claims code the tree contradicts — every sampled claim was TRUE,
+- **Tree support:** no doc claims code the tree contradicts - every sampled claim was TRUE,
   and the two invented-column/no-FK stale-audit verdicts (worker_id phantom; team_id
   present) are confirmed, which is exactly the load-bearing discovery of the wave.
 
@@ -167,7 +167,7 @@ migration design + test plan + risk register (PLAN §5/§7/§8). Gaps: (a) findi
 "asked/sent" wording would mislead a restarter about owner-packet state; (b) the runbook's
 unrunnable preflight (finding 1) and name placeholders (finding 2) would waste a fresh
 implementer's first Wave-3/4 session; (c) no explicit "how to re-establish gh auth" note
-beyond STATUS's env-token mention — acceptable since Wave 5 re-fetch is mandated anyway.
+beyond STATUS's env-token mention - acceptable since Wave 5 re-fetch is mandated anyway.
 
 ## 5. Is the wave's inventory+plan correct enough to start Wave 2 on?
 
@@ -175,5 +175,5 @@ beyond STATUS's env-token mention — acceptable since Wave 5 re-fetch is mandat
 current tree; the transitional-semantics analysis (F1) and conflict-target strategy were
 re-derived here and are sound under both schemas; D-2's five sites and the D-1 scope ruling
 are tree-accurate; the Wave-2 entry gates on the documentation side (F1/F2 folded, D-2
-recorded) are met. Fix the four MINORs during Wave-1 documentation cleanup — none requires
+recorded) are met. Fix the four MINORs during Wave-1 documentation cleanup - none requires
 revisiting Wave-2 design.

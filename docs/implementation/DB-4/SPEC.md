@@ -1,10 +1,10 @@
-# DB-4 / AUD-040 — Database Integrity and Event-Scoped Participant State
+# DB-4 / AUD-040 - Database Integrity and Event-Scoped Participant State
 
 **Document type:** Implementation specification  
 **Status:** Implementation-ready plan; all schema and query facts must be re-verified at the exact base SHA before coding  
 **Priority:** P2 database-hardening work with participant-state correctness and multi-tenant identity implications  
-**Primary owner:** Devansh — unassigned DB-4 remainder and application-query integration  
-**Preserved co-owner:** Archit — migration-0003/event-ID uniqueness subtask already recorded as in progress in `TODO.md` §6 / deferred remainders; do not remove, overwrite or duplicate that ownership  
+**Primary owner:** Devansh - unassigned DB-4 remainder and application-query integration  
+**Preserved co-owner:** Archit - migration-0003/event-ID uniqueness subtask already recorded as in progress in `TODO.md` §6 / deferred remainders; do not remove, overwrite or duplicate that ownership  
 **Canonical task:** `DB-4` in `TODO.md` §4  
 **Related findings:** `AUD-026` (tenant-global email uniqueness), `AUD-040` (event-global participant state uniqueness), database audit §2, data-model audit §3  
 **Primary implementation PR:** to be opened by the DB-4 orchestrator on its own branch
@@ -79,7 +79,7 @@ If Archit has not actually started or the work is stale, ask the owner to confir
 
 Record adjacent issues as separate findings with evidence rather than absorbing them into DB-4.
 
-## 4. Problem A — event-scoped participant state
+## 4. Problem A - event-scoped participant state
 
 ### 4.1 The mismatch
 
@@ -141,7 +141,7 @@ A save, recovery, progression update or auto-submit in Event A must not read or 
 - Auto-submit must use the exact stage's event and cannot fetch an identically numbered draft from another event.
 - Avoid widening transactions or holding stage/pointer locks during slow artifact work.
 
-## 5. Problem B — tenant-scoped account email uniqueness
+## 5. Problem B - tenant-scoped account email uniqueness
 
 ### 5.1 The mismatch
 
@@ -182,7 +182,7 @@ Before applying the new index:
 - build the forward migration with a deterministic failure report and a safe operational procedure;
 - do not delete or merge users automatically. User rows are referenced by sessions, submissions, reviews, ledger/audit context and team membership.
 
-## 6. Problem C — missing relationships and indexes
+## 6. Problem C - missing relationships and indexes
 
 ### 6.1 Ground-truth revision integrity
 
@@ -331,8 +331,8 @@ DB-4 can be closed only when:
 
 ## 13. Key source links
 
-- `TODO.md` — DB-4, deferred Archit ownership note.
-- `scripts/findings/REM-002.json` — not in DB-4 scope; do not conflate with this task.
+- `TODO.md` - DB-4, deferred Archit ownership note.
+- `scripts/findings/REM-002.json` - not in DB-4 scope; do not conflate with this task.
 - `docs/audit/vision/feature-intent-and-scope.md`
 - `docs/audit/database/database-audit.md`
 - `docs/audit/database/data-model-and-relationships.md`

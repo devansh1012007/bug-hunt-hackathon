@@ -4,7 +4,7 @@ Operational runbook for the DB-4 migrations (Devansh-owned `0029_db4_constraint_
 + the Archit-owned `0025_event_scoped_flow_uniqueness.sql` integration). **Never run any of
 this against production or user data without explicit owner authorization.**
 
-## 1. Preflight (read-only, disposable DB / redacted extracts only — no PII exports)
+## 1. Preflight (read-only, disposable DB / redacted extracts only - no PII exports)
 
 Run before every constraint-adding migration; all preflights are fail-closed:
 
@@ -23,7 +23,7 @@ SELECT count(*) FROM app.execution_leases l
 SELECT count(*) FROM app.execution_results r
   LEFT JOIN app.execution_leases l ON l.lease_id = r.lease_id
   WHERE r.lease_id IS NOT NULL AND l.lease_id IS NULL;     -- orphan results
--- email identity (Wave 3, gated) — preflight SQL in AUTH_EMAIL_BRIEF.md
+-- email identity (Wave 3, gated) - preflight SQL in AUTH_EMAIL_BRIEF.md
 ```
 
 Disposition: report counts; repair plan reviewed before migration; the migration's own
@@ -31,40 +31,55 @@ DO-block pre-check refuses to run over dirty data (0004/0005 convention).
 
 ## 2. Order and mechanism
 
-- Runner: `scripts/migrate.sh` — transactional per file, advisory-lock serialized, applied
+- Runner: `scripts/migrate.sh` - transactional per file, advisory-lock serialized, applied
   in lexicographic filename order; tracking via `app.schema_migrations`.
 - Sequence on a DB that already has the live chain (pre-merge 2026-12-04: …
   `0025_event_scoped_flow_uniqueness` → `0026_level_ticket_results` → `0029_db4_constraint_hardening`
   → `0030_db4_tenant_scoped_email`; post-merge, main's `0026_level_artifact_scoring` and
   `0027_submission_ticket_result_bounds` sit in their own slots and the pair keeps its order):
-  1. `0025_event_scoped_flow_uniqueness.sql` (Archit's — LANDED via PR #93 + PR #99) — expand/
+  1. `0025_event_scoped_flow_uniqueness.sql` (Archit's - LANDED via PR #93 + PR #99) - expand/
      contract of the three participant keys; idempotent; duplicate pre-check.
-  2. `0026_level_ticket_results.sql` (main; renamed from 0025_level_ticket_results.sql —
-     idempotent re-apply for DBs that recorded the old filename) — creates
+  2. `0026_level_ticket_results.sql` (main; renamed from 0025_level_ticket_results.sql -
+     idempotent re-apply for DBs that recorded the old filename) - creates
      `app.level_ticket_results` with the DML-quartet grant.
   3. `0029_db4_constraint_hardening.sql` (Devansh's; drafted as 0026_db4_constraint_hardening.sql,
      renumbered to 0027 after main took the 0026 slot, then to 0029 pre-merge after main consumed
-     0027 — DECISIONS D-3 + audit F-003) — gt_revisions FK+unique,
+     0027 - DECISIONS D-3 + audit F-003) - gt_revisions FK+unique,
      execution_leases.worker_id / execution_results.lease_id FKs, review_items status
      index; all guarded (pg_constraint / IF NOT EXISTS); RESTRICT/NO ACTION; nullability
      preserved; narrows the runtime-role grant on `app.level_ticket_results` (the F-D-06/07
-     drift, DECISIONS D-5) AFTER that table exists — the lexicographic order is now
+     drift, DECISIONS D-5) AFTER that table exists - the lexicographic order is now
      load-bearing, which is exactly why the renumber was required.
   - Renumber note: `0025_event_scoped_flow_uniqueness.sql` (Archit's) is never renumbered.
 - Deploy order constraint (code ↔ schema):
-  - Wave 2 query predicates are event-scoped in code FIRST — they are correct under both
+  - Wave 2 query predicates are event-scoped in code FIRST - they are correct under both
     old and new participant keys (old keys reject second-event rows; new keys allow them;
-    no statement is valid only under one schema — see PLAN.md §6 transitional semantics).
+    no statement is valid only under one schema - see PLAN.md §6 transitional semantics).
   - The levels.py draft-upsert conflict-target flip and full multi-event activation ride
     WITH Archit's migration (Wave 5 integration), never before it.
   - Email index (Wave 3): login tenant resolution deploys BEFORE the
     `(tenant_id, lower(email))` index can become live; the migration is authored last and
     gated on owner Q1/Q2.
 
+### Known theoretical windows (recorded and accepted)
+
+During a single `migrate.sh` run on a FRESH database, `0017_workspace_tables.sql` and
+`0019_execution_tables.sql` grant `app_api` broader privileges (`GRANT ALL` on the tables
+they create) and `0024_app_api_grant_normalize.sql` re-normalizes the role to the DML
+quartet later in the same run, so the role transiently holds the wider surface
+mid-provisioning. No concrete deploy-path scenario reaches this window: the app serves no
+traffic mid-run (fresh bootstraps start the API and worker only after the chain applies,
+and upgrades stop the old processes first), and the forward-only rule forbids editing
+already-applied migration files. Recorded and accepted. Note: `0029_db4_constraint_hardening.sql`
+additionally re-narrows the end-state grants on `app.level_ticket_results`
+(`REVOKE TRUNCATE, REFERENCES, TRIGGER`); it is a no-op on fresh bootstraps because
+`0026_level_ticket_results.sql` already grants the DML quartet, and remains the
+belt-and-braces for upgrade databases that recorded the original GRANT ALL.
+
 ## 3. Upgrade validation (CI-runnable; local when PG provisioned)
 
 1. Fresh bootstrap: empty disposable PostgreSQL → `scripts/migrate.sh` full chain →
-   catalog assertions (constraints/indexes present with exact names/columns) — the
+   catalog assertions (constraints/indexes present with exact names/columns) - the
    Wave-4 `test_db4_catalog_integrity.py` suite.
 2. Pre-DB-4 upgrade probe (PLAN.md §7 test 1b): throwaway DB migrated only up to the
    lexical cutoff before `0026_*` → inject a known dirty row → prove fail-closed refusal
@@ -72,7 +87,7 @@ DO-block pre-check refuses to run over dirty data (0004/0005 convention).
    DB-4 constraints live.
 3. Invalid-insert matrix: orphan gt_revision, duplicate (version, revision_no), orphan
    lease worker ref, orphan result lease ref, duplicate (event, user) pointer/progress/
-   draft — each must raise; allowed NULL states must stay insertable.
+   draft - each must raise; allowed NULL states must stay insertable.
 
 ## 4. Rollback / forward-fix
 
