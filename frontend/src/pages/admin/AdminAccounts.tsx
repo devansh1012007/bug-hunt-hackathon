@@ -11,6 +11,14 @@ import type { AdminAccount, AdminRole, AdminStatus } from '../../admin/types'
 const ROLES: AdminRole[] = ['super_admin', 'admin', 'organizer', 'viewer']
 const STATUSES: AdminStatus[] = ['active', 'pending', 'suspended', 'revoked']
 
+// F-020: server-backed account ids are UUIDs; the demo store's mock ids
+// ("adm-1" and the generated "adm-<uuid>") are not, and the reset endpoint
+// binds the path user_id through CAST(... AS uuid) server-side, so POSTing a
+// mock id can only fail. Demo rows therefore keep the reset control disabled
+// with honest copy and never fire the request; real UUID ids keep the live
+// step-up flow unchanged.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 export default function AdminAccounts() {
   const { state, addAdmin, updateAdmin, revokeAdmin, revokeSession } = useAdmin()
   const toast = useToast()
@@ -24,8 +32,9 @@ export default function AdminAccounts() {
   // /v1/admin/users/{user_id}/password-reset (routers/admin.py): body
   // { password } (12..200 chars), response { ok: true, email }. The backend
   // never returns a token, so nothing is rendered as one. The call is
-  // contract-correct but inert until the admin mock twin is wired to real
-  // user ids (AUD-003/DEC-1: mock-store ids are not UUIDs).
+  // contract-correct and fires only for server-backed UUID ids: demo-store
+  // rows (non-UUID mock ids) keep the control disabled (F-020) until the
+  // admin mock twin is wired to real user ids (AUD-003/DEC-1).
   const [stepUpUntil, setStepUpUntil] = useState<number | null>(null)
   const { nowMs, elevated } = useStepUpWindow(stepUpUntil)
   const [resetPassword, setResetPassword] = useState('')
@@ -49,7 +58,10 @@ export default function AdminAccounts() {
   }
 
   async function issueReset(acct: AdminAccount) {
-    if (!elevated || resetPassword.length < 12) return
+    // F-020: never POST a demo-store mock id (it fails the backend CAST);
+    // the row control is already disabled for those ids, this guard keeps
+    // the contract even if a caller bypasses it.
+    if (!elevated || resetPassword.length < 12 || !UUID_RE.test(acct.id)) return
     setResetBusy(true)
     setResetError(null)
     try {
@@ -107,28 +119,40 @@ export default function AdminAccounts() {
             <caption className="sr-only">Admin accounts</caption>
             <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Last login</th><th scope="col">Reset</th><th scope="col">Actions</th></tr></thead>
             <tbody>
-              {state.admins.map((a) => (
-                <tr key={a.id}>
-                  <td style={{ fontWeight: 600 }}>{a.name}</td>
-                  <td className="small">{a.email}</td>
-                  <td><Chip tone="info">{a.role.replaceAll('_', ' ')}</Chip></td>
-                  <td><StatusChip value={a.status} /></td>
-                  <td className="mono small">{a.lastLoginAt ? fmtDateTime(a.lastLoginAt) : 'never'}</td>
-                  <td>{a.resetRequired ? <Chip tone="warn">change required</Chip> : <span className="muted small">-</span>}</td>
-                  <td><span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
-                    <Button size="sm" onClick={() => setEditing(a)}>Edit</Button>
-                    <Button
-                      size="sm"
-                      disabled={!elevated}
-                      title={!elevated ? 'Requires identity confirmation above' : undefined}
-                      onClick={() => openReset(a)}
-                    >
-                      Reset password
-                    </Button>
-                    {a.status !== 'revoked' && <Button size="sm" variant="danger" onClick={() => setRevoking(a)}>Revoke</Button>}
-                  </span></td>
-                </tr>
-              ))}
+              {state.admins.map((a) => {
+                // F-020: demo rows carry mock ids that are not UUIDs; the
+                // reset control stays disabled for them and the request
+                // never fires against a mock id.
+                const demoAccount = !UUID_RE.test(a.id)
+                return (
+                  <tr key={a.id}>
+                    <td style={{ fontWeight: 600 }}>{a.name}</td>
+                    <td className="small">{a.email}</td>
+                    <td><Chip tone="info">{a.role.replaceAll('_', ' ')}</Chip></td>
+                    <td><StatusChip value={a.status} /></td>
+                    <td className="mono small">{a.lastLoginAt ? fmtDateTime(a.lastLoginAt) : 'never'}</td>
+                    <td>{a.resetRequired ? <Chip tone="warn">change required</Chip> : <span className="muted small">-</span>}</td>
+                    <td><span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                      <Button size="sm" onClick={() => setEditing(a)}>Edit</Button>
+                      <Button
+                        size="sm"
+                        disabled={!elevated || demoAccount}
+                        title={
+                          demoAccount
+                            ? 'Demo account: password reset needs a server-backed account'
+                            : !elevated
+                              ? 'Requires identity confirmation above'
+                              : undefined
+                        }
+                        onClick={() => openReset(a)}
+                      >
+                        Reset password
+                      </Button>
+                      {a.status !== 'revoked' && <Button size="sm" variant="danger" onClick={() => setRevoking(a)}>Revoke</Button>}
+                    </span></td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
