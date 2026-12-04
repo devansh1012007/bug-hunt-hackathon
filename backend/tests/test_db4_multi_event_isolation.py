@@ -691,6 +691,115 @@ def test_d2_member_resolution_prefers_the_newer_live_event(world, client):
     assert [lvl["level_no"] for lvl in body["levels"]] == [1, 2, 3, 4]
 
 
+def test_deadline_auto_scan_fences_the_non_live_events_workspace(world):
+    """PR #72 fix (R2-2): the workspace deadline auto-scan scopes the lead's
+    membership resolution to the workspace's OWN event.
+
+    Pre-fix behavior: scan_and_submit_fenced passed only the tenant to the
+    fence, whose _member_context resolved tenant-wide D-2 (live-first). For a
+    lead whose newest LIVE membership is in another event of the same tenant
+    (the older event already closed), resolution picked the live event, the
+    ws_pre mapping check failed, and the fence raised NOT_FOUND on every scan
+    cycle forever — the older event's workspace was never fenced and the
+    deadline promise for that path was broken.
+
+    This test builds exactly that world: event A live (the seeded event), a
+    second closed event B with a past-deadline open Level-3 workspace whose
+    team lead holds memberships in BOTH events. The scan must fence B's
+    workspace (exactly one submission, status advanced, the level marked
+    auto_submitted), never the live event A's rows.
+    """
+    from app.workspace_submissions import scan_and_submit_fenced
+
+    ctx = world
+    workspace_id = str(uuid.uuid4())
+    with app_session() as s:
+        # a real challenge version for team B's repo choice
+        cv = s.execute(text("SELECT id FROM app.challenge_versions LIMIT 1")).scalar_one()
+        # event B: closed (the scan considers live|closed), newer created_at
+        s.execute(
+            text("UPDATE app.events SET status = 'closed' WHERE id = CAST(:e AS uuid)"),
+            {"e": ctx["event_b"]},
+        )
+        # B's Level 3 stage: active with a past end (deadline passed)
+        _set_stage(
+            ctx["event_b"],
+            3,
+            status="'active'",
+            starts_at="now() - interval '2 hours'",
+            ends_at="now() - interval '1 minute'",
+        )
+        # team B's repo choice (the fence requires one: REPO_NOT_LOCKED)
+        s.execute(
+            text(
+                "INSERT INTO app.team_repo_choices (id, event_id, team_id, option_key, challenge_version_id) "
+                "VALUES (CAST(:id AS uuid), CAST(:e AS uuid), CAST(:t AS uuid), 'A', CAST(:cv AS uuid))"
+            ),
+            {"id": str(uuid.uuid4()), "e": ctx["event_b"], "t": ctx["team_b"], "cv": str(cv)},
+        )
+        # B's open Level 3 workspace with a past deadline
+        s.execute(
+            text(
+                "INSERT INTO app.workspace_state (workspace_id, event_id, team_id, level_no, status, deadline) "
+                "VALUES (CAST(:w AS uuid), CAST(:e AS uuid), CAST(:t AS uuid), 3, 'open', "
+                "now() - interval '1 minute')"
+            ),
+            {"w": workspace_id, "e": ctx["event_b"], "t": ctx["team_b"]},
+        )
+
+    fenced = scan_and_submit_fenced()
+    assert fenced == 1, (
+        "the deadline auto-scan must fence the closed event's workspace; 0 means the "
+        "D-2 live-first resolution picked the OTHER event and the fence failed NOT_FOUND forever"
+    )
+
+    with app_session() as s:
+        ws = (
+            s.execute(
+                text(
+                    "SELECT status, write_epoch FROM app.workspace_state WHERE workspace_id = CAST(:w AS uuid)"
+                ),
+                {"w": workspace_id},
+            )
+            .mappings()
+            .one()
+        )
+        assert ws["status"] == "materializing", "the fenced workspace must have advanced"
+        assert int(ws["write_epoch"]) == 2
+        sub = (
+            s.execute(
+                text(
+                    "SELECT author_id, kind, trigger_kind, event_id, workspace_id FROM app.submissions "
+                    "WHERE workspace_id = CAST(:w AS uuid)"
+                ),
+                {"w": workspace_id},
+            )
+            .mappings()
+            .one()
+        )
+        assert str(sub["author_id"]) == ctx["multi_id"], "team B's lead authors the fence submission"
+        assert sub["kind"] == "level_artifact" and sub["trigger_kind"] == "auto"
+        assert str(sub["event_id"]) == ctx["event_b"], "the submission must be event-scoped to B"
+        # the level outcome is recorded for B's member (pointer stays put: the
+        # member is on Level 1; _close_team_level records without moving it)
+        status_b = flow.get_level_status(s, ctx["event_b"], ctx["multi_id"], 3)
+        assert status_b == "auto_submitted", f"expected auto_submitted, got {status_b}"
+        # event A's rows stay untouched by B's fence: A's L3 stays locked
+        # (never auto_submitted), and A's pointer still sits at Level 1
+        status_a = flow.get_level_status(s, ctx["event_a"], ctx["multi_id"], 3)
+        assert status_a == "locked", f"A's Level 3 must stay locked, got {status_a}"
+        assert _pointer_position(ctx["event_a"], ctx["multi_id"]) == (1, "explain")
+
+    # idempotent: the next scan finds the final submission and skips
+    assert scan_and_submit_fenced() == 0
+    with app_session() as s:
+        n = s.execute(
+            text("SELECT count(*) FROM app.submissions WHERE workspace_id = CAST(:w AS uuid)"),
+            {"w": workspace_id},
+        ).scalar_one()
+        assert n == 1, "exactly one final submission tree for the fenced workspace"
+
+
 def test_draft_save_with_stale_version_maps_to_412_conflict(world, client):
     """F-012: a stale body.version on the same-event draft save is the
     deterministic 412 DRAFT_VERSION_CONFLICT, and the save with the correct

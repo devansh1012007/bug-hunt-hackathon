@@ -17,9 +17,6 @@ NOT a post-commit side effect:
                                              -- submit path (levels.py submit and
                                              -- auto_submit.py both lock the
                                              -- stage row before the pointer)
-      now = SELECT clock_timestamp()         -- the only acceptance clock read
-      validate in order: paused -> not active -> ended -> caps/schema
-      SELECT workspace_state ... FOR UPDATE  -- same order for manual and auto
       verify stage/team/level/workspace mapping and expected epoch
       if a final submission already exists for (workspace_id, level_no):
           return that submission + append an attempt audit event
@@ -76,8 +73,17 @@ def _team_lead(session: Session, team_id: str) -> str:
     return str(row[0])
 
 
-def _member_context(session: Session, actor_id: str, tenant_id: str | None) -> dict:
+def _member_context(
+    session: Session, actor_id: str, tenant_id: str | None, event_id: str | None = None
+) -> dict:
     # DECISIONS.md D-2: deterministic interim pending owner Q3; upgrade path = explicit active-event selection contract.
+    # PR #72 fix (R2-2): the deadline auto-scan knows the workspace's event and
+    # passes it here so a lead with a second membership in another event of
+    # the same tenant resolves THIS event's membership, not the live-first
+    # pick — without it the fence for the older event's workspace would raise
+    # NOT_FOUND every scan cycle and never close. The manual router path keeps
+    # the recorded D-2 interim (no event filter) pending the owner's Q3
+    # explicit-selection contract.
     row = (
         session.execute(
             text(
@@ -85,9 +91,10 @@ def _member_context(session: Session, actor_id: str, tenant_id: str | None) -> d
                 "FROM app.team_members tm JOIN app.teams t ON t.id = tm.team_id "
                 "JOIN app.events e ON e.id = t.event_id "
                 "WHERE tm.user_id = CAST(:u AS uuid) AND (CAST(:tid AS uuid) IS NULL OR e.tenant_id = CAST(:tid AS uuid)) "
+                "AND (CAST(:eid AS uuid) IS NULL OR t.event_id = CAST(:eid AS uuid)) "
                 "ORDER BY (e.status = 'live') DESC, e.created_at DESC, t.event_id, tm.team_id LIMIT 1"
             ),
-            {"u": actor_id, "tid": tenant_id},
+            {"u": actor_id, "tid": tenant_id, "eid": event_id},
         )
         .mappings()
         .first()
@@ -139,6 +146,7 @@ def submit_workspace_level(
     idempotency_key: str,
     request_id: str = "-",
     tenant_id: str | None = None,
+    member_event_id: str | None = None,
     payload_hash: str | None = None,
     expected_epoch: int | None = None,
 ) -> dict:
@@ -147,12 +155,18 @@ def submit_workspace_level(
     ``trigger`` is ``manual`` (explicit participant confirmation; final for the
     level) or ``auto`` (deadline scanner). Both paths run the identical lock
     order and the identical single-clock-read validation sequence.
+
+    ``member_event_id`` scopes the actor's membership resolution to one event.
+    The deadline auto-scan always passes it (the workspace's event), so a
+    lead holding a membership in a second event of the same tenant fences
+    THIS event's workspace instead of failing NOT_FOUND on the D-2 live-first
+    pick. The manual router path keeps the recorded D-2 interim.
     """
     if trigger not in ("manual", "auto"):
         raise ApiError("VALIDATION_ERROR", details={"trigger": "manual|auto"})
     with app_session() as s:
         # --- actor context (server-derived; never from the body) ---------------
-        member = _member_context(s, actor_id, tenant_id)
+        member = _member_context(s, actor_id, tenant_id, event_id=member_event_id)
         event_id = str(member["event_id"])
         team_id = str(member["team_id"])
 
@@ -723,6 +737,7 @@ def scan_and_submit_fenced() -> int:
                 idempotency_key=f"auto-ws-{target['workspace_id']}",
                 request_id="auto-submit",
                 tenant_id=str(target["tenant_id"]),
+                member_event_id=str(target["event_id"]),
             )
             if not result.get("replay"):
                 count += 1
