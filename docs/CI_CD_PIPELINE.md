@@ -25,7 +25,7 @@ Runs `gitleaks/gitleaks-action` with `fetch-depth: 0` so PR commits are availabl
 
 ### Job 2: backend-quality
 
-Runs `ruff check .`, `ruff format --check .`, `bandit -q -r backend/app -ll` and `pip-audit` on Python 3.12 with both runtime and dev requirements installed. Dependencies come from a backend virtualenv cached under `backend/.venv` and keyed on `backend/requirements*.txt`; the same cache is restored by the test shards and the e2e job, so the install runs once per requirements change instead of once per job.
+Runs `ruff check .`, `ruff format --check .`, `bandit -q -r backend/app -ll` and `pip-audit` on Python 3.12 with both runtime and dev requirements installed. Dependencies come from a backend virtualenv cached under `backend/.venv` and keyed on `backend/requirements*.txt`; the same cache is restored by the test shards, the process-isolation job and the e2e job, so the install runs once per requirements change instead of once per job.
 
 ### Job 2b: backend-test-matrix-guard (required check)
 
@@ -63,9 +63,13 @@ PostgreSQL 17 service on port 5433, the shared `scripts/ci_bootstrap_db.sh` for 
 
 Node 22: `npm ci`, `npm audit --audit-level=high`, `npm run lint`, `npm test` and `npm run build` in `frontend/` — the build produces BOTH REM-002 artifacts (`dist/participant` from `index.html` and `dist/staff` from `admin.html`), then `scripts/check_participant_bundle.sh` greps the emitted participant bytes for staff markers (admin/review pages, AdminShell, GT-authoring strings, `/v1/admin`, `/v1/review`, staff entry references, source maps) and fails on any hit. The job then installs the backend Python requirements next to the build and runs `python3 scripts/check_staff_graph_routes.py` (REM-002 comprehensive review H-3): the scanner imports the REAL staff app and asserts every `/v1/` path literal in the BUILT staff artifact is a route the staff app actually serves, so a staff page calling a participant-only or non-existent endpoint fails CI instead of 404ing at runtime.
 
-### Job 8: option-b-tests / Job 9: challenge-parity
+### Job 8: option-b-tests
 
-Challenge Option B (FastAPI) pytest suite and the fixed HTTP scenario parity check between the two challenge apps (challenge-content concerns, not platform runtime).
+Runs the Option B (FastAPI) challenge test suite on Python 3.12: `pip install -r challenge-app-option-b/requirements.txt`, then `python -m pytest -q` from `challenge-app-option-b/`.
+
+### Job 9: challenge-parity
+
+One fixed HTTP scenario replayed against Option A (Node) and Option B (FastAPI) on separate loopback ports with separate temporary databases. Node 22 + Python 3.12; installs the Option B dependencies (`pip install -r challenge-app-option-b/requirements.txt`) and the Option A dependencies (`npm ci --prefix challenge-app`), then runs `scripts/check_challenge_parity.py`.
 
 ### Job 10: source-hygiene
 
@@ -74,6 +78,7 @@ Greps for em dashes in frontend source and for TODO/Lorem/XXX in platform code. 
 ### Job 11: container-smoke
 
 Builds the compose images and boots the FULL stack (`docker compose build`, then `docker compose up --wait --wait-timeout 300`) on dev-placeholder overrides (`POSTGRES_PASSWORD`, `APP_API_PASSWORD`, `GT_ADMIN_PASSWORD`, `SCHEDULER_PASSWORD`, `JWT_SECRET` all `smoke-...` values — documented dev placeholders, and production boots with dev secrets are refused by `validate_production_config` (REM-025), so they cannot authenticate anything real). After `--wait` reports the db-init job done and the API healthy, the job asserts `/health` reports `status: ok` with `database_app: up`, then proves a database-backed read through the `app_api` role: a wrong-credential login on the unseeded smoke database must return the structured 401 `AUTH_INVALID_CREDENTIALS` envelope (a 500 here means bootstrap or grant failure — exactly the failure `/health` cannot see). On failure it dumps `docker compose logs`; teardown is `docker compose down -v`. This is the only CI job that exercises the image/compose path end-to-end, so Dockerfile or compose regressions fail here rather than at deploy time.
+
 
 ### E2E journey gate
 
