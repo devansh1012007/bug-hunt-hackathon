@@ -563,7 +563,9 @@ def test_foreign_tenant_requester_is_non_enumerating_on_db4_routes(world, client
 
     Leg 2: a tenant-B requester with NO team membership is byte-identical to an
     unknown user (the seeded reviewer, also membership-less) on the same four
-    routes: same status, same AUTH_FORBIDDEN code, message and details. The
+    routes: same status, same code, message and details (401
+    AUTH_SESSION_REVOKED since main's PR-71 F4 portal-membership gate fires
+    before the route-level membership check; pre-merge this leg saw 403). The
     per-request request_id is the only field that differs by design. A foreign
     tenant holding a live event is therefore indistinguishable from a tenant
     holding nothing: nothing enumerates tenant A's event either way.
@@ -664,12 +666,19 @@ def test_foreign_tenant_requester_is_non_enumerating_on_db4_routes(world, client
         ("GET", "/v1/levels/1/draft", None),
         ("PUT", "/v1/levels/1/draft", {"payload": {"flags": []}}),
     )
+    # PR-71 review finding 4 (landed on main via PR #74): conftest's login
+    # routes staff-role logins to the STAFF app, and the participant app's
+    # get_principal now enforces token audience + role-portal membership, so a
+    # staff token on the participant origin is refused with 401
+    # AUTH_SESSION_REVOKED before the membership check could answer 403. The
+    # non-enumeration property this leg pins is unchanged: foreign-tenant
+    # staff and the seeded reviewer stay byte-identical.
     for method, path, payload in routes:
         r_foreign = fc.request(method, path, json=payload)
         r_unknown = uc.request(method, path, json=payload)
-        assert r_foreign.status_code == r_unknown.status_code == 403, (path, r_foreign.text, r_unknown.text)
+        assert r_foreign.status_code == r_unknown.status_code == 401, (path, r_foreign.text, r_unknown.text)
         f_err, u_err = r_foreign.json()["error"], r_unknown.json()["error"]
-        assert f_err["code"] == u_err["code"] == "AUTH_FORBIDDEN", (path, f_err, u_err)
+        assert f_err["code"] == u_err["code"] == "AUTH_SESSION_REVOKED", (path, f_err, u_err)
         for field in ("message", "details"):
             assert f_err[field] == u_err[field], (path, field)
 
