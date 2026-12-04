@@ -588,3 +588,122 @@ def test_fence_deadline_contract_grace_window_and_early_close(client):
         )
         assert ws["status"] == "materializing", "the early-closed stage's workspace was fenced"
         assert int(ws["write_epoch"]) == 2
+
+
+def test_fence_closes_a_cold_member_whose_rows_were_preseeded_outside_the_transaction(client):
+    """PR #72 fix (R8-1, adversarial round): the fence's flow-row pre-seed.
+
+    _close_team_level initializes members with no flow rows INSIDE the fence
+    transaction, under the stage and workspace locks. A cold member (an
+    admin-added member who never opened the levels page; admin.py's add-member
+    inserts only team_members) whose own manual submit inserts those rows
+    pre-stage created an AB-BA cycle through the INSERT row lock: the fence's
+    under-lock INSERT waited on the cold member's uncommitted insert while the
+    manual transaction waited on the stage row the fence held. The pre-seed
+    (submit_workspace_level -> _preseed_team_flow_rows) commits every member's
+    rows BEFORE the fence transaction opens, so the in-transaction init
+    becomes a no-op re-read and no pointer INSERT ever runs under the stage
+    lock.
+
+    This test builds the cold-member world and proves the fence closes them
+    (the pre-seed is observable: the cold member's rows exist and are marked
+    auto_submitted by the fence), and pins the pre-seed's call ordering.
+    """
+    import ast as _ast
+    from app.db import app_session
+    from sqlalchemy import text
+
+    pc, data = _fenced_workspace(client)
+
+    # a cold member: in the team, with a user row, with NO participant rows
+    # (the admin add-member shape - admin.py inserts only team_members)
+    with app_session() as s:
+        lead = (
+            s.execute(
+                text("SELECT id FROM app.users WHERE email = :e"), {"e": "p1.team1@example.com"}
+            ).scalar_one()
+        )
+        cold = str(__import__("uuid").uuid4())
+        s.execute(
+            text(
+                "INSERT INTO app.users (id, tenant_id, email, name, role) "
+                "SELECT CAST(:id AS uuid), tenant_id, :email, 'Cold Member', 'participant' "
+                "FROM app.users WHERE id = CAST(:lead AS uuid)"
+            ),
+            {"id": cold, "email": f"cold-{cold[:8]}@example.com", "lead": str(lead)},
+        )
+        s.execute(
+            text(
+                "INSERT INTO app.team_members (id, team_id, user_id, is_lead) "
+                "SELECT CAST(:tm AS uuid), team_id, CAST(:u AS uuid), false "
+                "FROM app.workspace_state WHERE workspace_id = CAST(:w AS uuid)"
+            ),
+            {"tm": str(__import__("uuid").uuid4()), "u": cold, "w": data["workspace_id"]},
+        )
+        have = s.execute(
+            text("SELECT count(*) FROM app.participant_pointers WHERE user_id = CAST(:u AS uuid)"),
+            {"u": cold},
+        ).scalar_one()
+        assert have == 0, "test setup: the cold member starts with no flow rows"
+
+    # the deadline passes; the fence closes the level for the whole team
+    db_exec("UPDATE app.stages SET ends_at = now() - interval '1 minute' WHERE kind = 'level' AND ordinal = 3")
+    from app.workspace_submissions import scan_and_submit_fenced
+
+    assert scan_and_submit_fenced() == 1
+
+    with app_session() as s:
+        rows = s.execute(
+            text(
+                "SELECT count(*) FROM app.participant_pointers WHERE user_id = CAST(:u AS uuid)"
+            ),
+            {"u": cold},
+        ).scalar_one()
+        assert rows == 1, "the cold member's flow rows were seeded by the fence path"
+        status = s.execute(
+            text(
+                "SELECT status FROM app.participant_progress "
+                "WHERE user_id = CAST(:u AS uuid) AND level_no = 3"
+            ),
+            {"u": cold},
+        ).scalar_one()
+        assert status == "auto_submitted", "the cold member's L3 was closed by the fence"
+
+    # the pre-seed ordering pin: submit_workspace_level must call the
+    # pre-seed BEFORE opening the fence transaction (with app_session()), and
+    # no flow.init_participant_flow call may sit after the stage FOR UPDATE
+    # inside submit_workspace_level's own body (the manual pre-stage init is
+    # the allowed one; the belt-and-braces fallback lives in _close_team_level
+    # and never INSERTs once the pre-seed ran).
+    src = open("app/workspace_submissions.py").read()
+    tree = _ast.parse(src)
+    fn = next(n for n in _ast.walk(tree) if isinstance(n, _ast.FunctionDef) and n.name == "submit_workspace_level")
+    preseed_line = tx_open_line = stage_line = -1
+    for node in _ast.walk(fn):
+        if isinstance(node, _ast.Call) and isinstance(node.func, _ast.Name) and node.func.id == "_preseed_team_flow_rows":
+            preseed_line = node.lineno
+        if isinstance(node, _ast.With):
+            for item in node.items:
+                ctx = item.context_expr
+                if (
+                    isinstance(ctx, _ast.Call)
+                    and isinstance(ctx.func, _ast.Name)
+                    and ctx.func.id == "app_session"
+                ):
+                    tx_open_line = node.lineno
+        if (
+            isinstance(node, _ast.Constant)
+            and isinstance(node.value, str)
+            and "FROM app.stages" in node.value
+            and "FOR UPDATE" in node.value
+        ):
+            stage_line = max(stage_line, node.lineno)
+    assert preseed_line > 0 and tx_open_line > 0 and stage_line > 0, "the fence transaction shape changed"
+    assert preseed_line < tx_open_line, "the pre-seed must run before the fence transaction opens (R8-1)"
+    for node in _ast.walk(fn):
+        if isinstance(node, _ast.Call) and isinstance(node.func, _ast.Attribute) and node.func.attr == "init_participant_flow":
+            assert node.lineno < stage_line, (
+                f"flow init at line {node.lineno} runs after the stage lock "
+                "inside submit_workspace_level - an INSERT under the stage lock re-creates "
+                "the R8-1 AB-BA cycle; use the pre-seed"
+            )

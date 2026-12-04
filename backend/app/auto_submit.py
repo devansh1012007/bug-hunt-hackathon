@@ -477,6 +477,14 @@ def auto_submit_levels(payload: dict) -> None:
        the same key on a dedicated AUTOCOMMIT connection for exactly one
        scan, then release, mirroring worker.py's dedicated-connection
        discipline (a pooled session-scoped lock can strand silently).
+
+    Recorded residual (R8-6): the leader-state flag is a process-local cache
+    refreshed by the leader-cycle liveness probe. If the dedicated leader
+    connection dies silently between probes, case 1 can trust a stale flag
+    for at most one scan interval and run one scan concurrently with the new
+    leader's cycle. The scans are per-participant idempotent (pointer-row
+    gate + unique submission indexes converge duplicate work), so the
+    bounded outcome is duplicate scan work, never a double submission.
     """
     if _this_process_holds_leader_lock:
         scan_and_submit()
@@ -491,7 +499,14 @@ def auto_submit_levels(payload: dict) -> None:
         ).scalar()
     except BaseException:
         # REM-002 review L-9: a failure between connect() and the lock query
-        # must not leak the connection; close it deterministically.
+        # must not leak the connection; close it deterministically. R8-4:
+        # if the failure arrived AFTER the server acquired the lock (a client
+        # transport error mid-result), close() on a pooled connection returns
+        # it to the pool WITHOUT ending the DB session, and the session-level
+        # lock would strand (worker.py's own release path documents exactly
+        # this) - so the unlock is attempted first, best-effort.
+        with contextlib.suppress(Exception):
+            conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": AUTO_SUBMIT_LEADER_LOCK_KEY})
         conn.close()
         raise
     if not acquired:

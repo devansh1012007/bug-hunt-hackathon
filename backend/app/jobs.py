@@ -237,6 +237,12 @@ def fail(session: Session, job_id: str, error: str, *, now: datetime | None = No
     # worker was still executing — must not flip B's live lease to
     # 'queued'/'dead' and schedule a re-delivery under B's feet; a rowcount
     # of 0 is a lost lease, logged and skipped, not an error.
+    # R8-5: the predicate also heals the DB-anomaly shape (status='running'
+    # with a NULL lease_owner — no legitimate path produces it; claim_next
+    # always sets the owner). A running row with no owner is nobody's live
+    # lease, so failing it back to 'queued' stays safe and the anomaly does
+    # not become permanently stuck (requeue_expired_leases only matches a
+    # non-NULL lease_until).
     now = now or db_now(session)
     row = session.execute(
         text("SELECT attempts, max_attempts, payload, kind FROM app.jobs WHERE id=:id FOR UPDATE"),
@@ -249,7 +255,7 @@ def fail(session: Session, job_id: str, error: str, *, now: datetime | None = No
         res = session.execute(
             text(
                 "UPDATE app.jobs SET status='dead', last_error=:e, lease_until=NULL, lease_owner=NULL, updated_at=:now "
-                "WHERE id=:id AND status='running' AND lease_owner=:worker"
+                "WHERE id=:id AND status='running' AND (lease_owner=:worker OR lease_owner IS NULL)"
             ),
             {"e": error[:2000], "now": now, "id": job_id, "worker": WORKER_ID},
         )
@@ -260,7 +266,7 @@ def fail(session: Session, job_id: str, error: str, *, now: datetime | None = No
         res = session.execute(
             text(
                 "UPDATE app.jobs SET status='queued', last_error=:e, run_after=:ra, lease_until=NULL, lease_owner=NULL, updated_at=:now "
-                "WHERE id=:id AND status='running' AND lease_owner=:worker"
+                "WHERE id=:id AND status='running' AND (lease_owner=:worker OR lease_owner IS NULL)"
             ),
             {
                 "e": error[:2000],

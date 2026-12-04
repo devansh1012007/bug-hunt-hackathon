@@ -20,9 +20,10 @@ NOT a post-commit side effect:
       verify stage/team/level/workspace mapping and expected epoch
       if a final submission already exists for (workspace_id, level_no):
           return that submission + append an attempt audit event
-      if auto-submit and now < deadline:     return NOT_DUE
+      if auto-submit and now < deadline+grace: return NOT_DUE
       require workspace status = open
-      require now < workspace deadline
+      require now <= deadline+grace (manual; the grace window is the
+      participant's, matching levels.py submit and accept_change)
       watermark = revision; write_epoch += 1; status = materializing
       INSERT immutable submission shell (+ evaluation job, attempt audit, outbox)
     COMMIT
@@ -136,6 +137,34 @@ def _submission_by_idempotency_key(session: Session, author_id: str, idempotency
     return dict(row) if row else None
 
 
+def _preseed_team_flow_rows(actor_id: str, tenant_id: str | None, member_event_id: str | None) -> None:
+    """PR #72 fix (R8-1, adversarial review round): commit every team member's
+    flow rows BEFORE the fence transaction opens.
+
+    _close_team_level initializes missing members INSIDE the fence
+    transaction - under the stage and workspace locks. A cold member (no
+    pointer rows; e.g. an admin-added member who never opened the levels
+    page) whose own manual submit inserts those rows pre-stage makes the
+    fence's under-lock INSERT wait on the manual transaction's uncommitted
+    insert, while that transaction waits on the stage row the fence holds:
+    an AB-BA cycle through the INSERT row lock that the stage-first lock
+    restore could not remove by ordering FOR UPDATE alone. Pre-seeding here
+    (idempotent; init_participant_flow takes no FOR UPDATE, so this
+    transaction holds nothing the fence needs) makes the in-transaction init
+    a no-op re-read for every member, so no pointer INSERT ever executes
+    under the stage lock. The two racing-pre-seeds case (an admin trigger
+    and a manual submit seeding the same cold member) serializes on the
+    ON CONFLICT row briefly with no other locks held - no cycle possible."""
+    with app_session() as s:
+        member = _member_context(s, actor_id, tenant_id, event_id=member_event_id)
+        event_id = str(member["event_id"])
+        for (member_user_id,) in s.execute(
+            text("SELECT user_id FROM app.team_members WHERE team_id = CAST(:t AS uuid)"),
+            {"t": str(member["team_id"])},
+        ).all():
+            flow.init_participant_flow(s, event_id, str(member_user_id))
+
+
 def submit_workspace_level(
     *,
     workspace_id: str,
@@ -163,6 +192,9 @@ def submit_workspace_level(
     """
     if trigger not in ("manual", "auto"):
         raise ApiError("VALIDATION_ERROR", details={"trigger": "manual|auto"})
+    # R8-1: flow-row pre-seed in its OWN committed transaction, before any
+    # stage/workspace lock is taken (see _preseed_team_flow_rows).
+    _preseed_team_flow_rows(actor_id, tenant_id, member_event_id)
     with app_session() as s:
         # --- actor context (server-derived; never from the body) ---------------
         member = _member_context(s, actor_id, tenant_id, event_id=member_event_id)
@@ -728,9 +760,13 @@ def scan_and_submit_fenced() -> int:
     count = 0
     with app_session() as session:
         # Deadline authority (finding: deadline live-read): candidates qualify
-        # on EITHER the frozen display deadline OR the live stage ends_at plus
-        # event-wide adjustments, so an operator shift of stages.ends_at is
-        # honored by the scanner the same way the fence honors it.
+        # on EITHER the frozen display deadline (only for stages without a
+        # live window) OR the live stage ends_at plus event-wide adjustments
+        # and grace, so an operator shift of stages.ends_at is honored by the
+        # scanner the same way the fence honors it. Residual (R8-2): for a
+        # window-less stage whose frozen deadline passed while the fence
+        # defers (a rare mismatch), one bounded NOT_DUE error line can surface
+        # per cycle until the window closes - accepted, logged, converging.
         rows = (
             session.execute(
                 text(
@@ -741,8 +777,20 @@ def scan_and_submit_fenced() -> int:
                     "JOIN app.events e ON e.id = w.event_id "
                     "JOIN app.stages st ON st.event_id = w.event_id AND st.kind = 'level' "
                     "AND st.ordinal = w.level_no "
-                    "WHERE w.status = 'open' AND e.status IN ('live', 'closed') AND ("
-                    "(w.deadline IS NOT NULL AND w.deadline <= clock_timestamp()) OR "
+                    "WHERE w.status = 'open' AND e.status IN ('live', 'closed') "
+                    # R8-2: only stage statuses the fence would accept for the AUTO
+                    # trigger (armed/active, or an ended-family stage - the fence's
+                    # ended-stage semantics). A PAUSED stage raises ROUND_PAUSED and a
+                    # DRAFT stage LEVEL_NOT_OPEN, so selecting them made the scan log an
+                    # ERROR and re-take the stage row + workspace mutex every 10 s cycle
+                    # until the operator flips the stage back.
+                    "AND st.status IN ('armed', 'active', 'ended', 'evaluating', 'released', 'final') AND ("
+                    # R8-2: the frozen display snapshot arm selects ONLY stages without
+                    # a live window (ends_at NULL) - with a live window the LIVE arm is
+                    # the sole authority. Otherwise an operator extension (ends_at moved
+                    # out, the frozen w.deadline stale) selected the workspace into a
+                    # bounded NOT_DUE ERROR loop for the whole extended window.
+                    "(st.ends_at IS NULL AND w.deadline IS NOT NULL AND w.deadline <= clock_timestamp()) OR "
                     # PR #72 fix (R5-3): the LIVE arm qualifies at the early-close-tightened
                     # base plus adjustments plus the grace window — exactly the due
                     # condition the fence's NOT_DUE gate applies (LEAST ignores a NULL

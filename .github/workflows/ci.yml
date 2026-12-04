@@ -282,10 +282,14 @@ jobs:
           # (comment lines are stripped first so a filename that only survives
           # in a comment does not count as listed)
           matrix_listed=$(awk '/^  backend-test-shards:/{f=1;next} /^  backend-tests:/{f=0} f' .github/workflows/ci.yml \
-            | grep -v '^[[:space:]]*#' | grep -o 'tests/test_[A-Za-z0-9_]*\.py' | sort)
-          # every tests/ path named by the process-isolation job's run steps
-          isolation_listed=$(awk '/^  process-isolation:/{f=1;next} /^  frontend-quality:/{f=0} f' .github/workflows/ci.yml \
-            | grep -v '^[[:space:]]*#' | grep -o 'tests/test_[A-Za-z0-9_]*\.py' | sort)
+            | grep -v '^[[:space:]]*#' | grep -oE '(^|[[:space:]])tests/test_[A-Za-z0-9_]+\.py' | sed 's/^[[:space:]]*//' | sort)
+          # every tests/ path named by the process-isolation job's run steps.
+          # R8-3/R7-1: the region ends at the ADJACENT job (backend-e2e), not
+          # the next-next one - spanning e2e let its scripts/tests/ paths (and
+          # any future non-shard mention) count as shard coverage; the match
+          # is path-anchored so 'scripts/tests/...' cannot substring-match.
+          isolation_listed=$(awk '/^  process-isolation:/{f=1;next} /^  backend-e2e:/{f=0} f' .github/workflows/ci.yml \
+            | grep -v '^[[:space:]]*#' | grep -oE '(^|[[:space:]])tests/test_[A-Za-z0-9_]+\.py' | sed 's/^[[:space:]]*//' | sort)
           for file in backend/tests/test_*.py; do
             name=$(basename "$file")
             listed="tests/$name"

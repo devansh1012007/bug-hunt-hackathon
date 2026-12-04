@@ -517,6 +517,7 @@ def test_admin_triggered_auto_submit_job_honors_leader_discipline(seeded_db):
         auto_submit.auto_submit_levels({"trigger": "manual"})
         assert len(calls) == 2, "with no holder the handler acquires the lock and runs one scan"
         probe = db.app_engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+        released = False
         try:
             released = probe.execute(
                 text("SELECT pg_try_advisory_lock(:k)"), {"k": auto_submit.AUTO_SUBMIT_LEADER_LOCK_KEY}
