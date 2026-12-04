@@ -249,14 +249,36 @@ def test_firewall_ruleset_closes_the_staff_port_for_service_users() -> None:
 # --- finding 6: run_dev.sh launcher contract ------------------------------------
 
 
+def _curl_line_fails_on_http_errors(line: str) -> bool:
+    """Accept --fail or its short form -f (standalone or in a cluster like -fsS).
+
+    wait_for_api probes with `curl -fsS` (fail + silent + show-error bundled),
+    wait_for_readyz with the spelled-out `curl --fail --silent --show-error`;
+    both must satisfy the rule, so the check recognizes the short flag inside
+    a bundled cluster instead of only the literal long option.
+    """
+    if "--fail" in line:
+        return True
+    # A short-flag cluster starting with f (-f, -fsS, -fs ...): the token must
+    # be a flag (preceded by start-of-line or whitespace), never a path or a
+    # URL fragment that merely contains "-f".
+    return re.search(r"(?:^|\s)-f[A-Za-z]*\b", line) is not None
+
+
 def test_run_dev_sh_fails_closed_on_curl_and_traps() -> None:
     """Every curl fails on HTTP errors; a trap cleans up on failure/interrupt."""
     assert RUN_DEV.is_file()
     text = RUN_DEV.read_text(encoding="utf-8")
-    curl_lines = [line for line in text.splitlines() if re.search(r"\bcurl\b", line)]
+    # Only EXECUTED curl lines are subject to the --fail rule: comments may
+    # legitimately mention curl while documenting why the flag exists (the
+    # wait_for_api header recounts the old `sleep 2; curl ...` failure mode),
+    # and flagging those made the assertion a false positive.
+    curl_lines = [
+        line for line in text.splitlines() if re.search(r"\bcurl\b", line) and not line.lstrip().startswith("#")
+    ]
     assert curl_lines, "run_dev.sh must probe readiness with curl"
     for line in curl_lines:
-        assert "--fail" in line, f"run_dev.sh: curl without --fail: {line.strip()}"
+        assert _curl_line_fails_on_http_errors(line), f"run_dev.sh: curl without --fail (or -f): {line.strip()}"
     assert re.search(r"^trap ", text, re.MULTILINE), "run_dev.sh must install a trap"
     assert "/readyz" in text, "run_dev.sh must poll readiness (/readyz), not just liveness"
 

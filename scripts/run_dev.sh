@@ -59,11 +59,11 @@ LAUNCH_OK=""
 
 cleanup() {
   local status=$?
-  if [ -z "$LAUNCH_OK" ]; then
+  if [ -z "${LAUNCH_OK:-}" ]; then
     echo >&2
     echo "run_dev.sh: launcher failed or was interrupted (exit $status); stopping the processes it started." >&2
     local pid
-    for pid in "$PARTICIPANT_PID" "$STAFF_PID" "$WORKER_PID"; do
+    for pid in "${PARTICIPANT_PID:-}" "${STAFF_PID:-}" "${WORKER_PID:-}"; do
       if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
         kill "$pid" 2>/dev/null || true
         echo "run_dev.sh: stopped pid $pid" >&2
@@ -72,12 +72,17 @@ cleanup() {
   fi
   exit "$status"
 }
-# ERR prints where the launcher failed (set -E makes the trap fire inside
-# functions and subshells too); the EXIT trap does the actual cleanup.
-trap cleanup EXIT
-trap 'echo "run_dev.sh: failing at line $LINENO (command: ${BASH_COMMAND})" >&2' ERR
-trap 'exit 130' INT
-trap 'exit 143' TERM
+
+# Single source of truth for the API port (PR #115 review follow-up): the
+# uvicorn launch below binds it and wait_for_api probes
+# http://127.0.0.1:$RUN_DEV_PORT/health. Keeping the pair on one variable
+# stops the bind and the probe from drifting apart. Default 8100; override
+# with RUN_DEV_PORT=... (resolved at call time like the RUN_DEV_HEALTH_*
+# knobs, so tests and callers can retune it without re-sourcing). Assigned
+# once here, above the definitions; the pre-flight and the launch below
+# reuse this resolved value, and callers' RUN_DEV_HEALTH_* knobs stay
+# call-time.
+RUN_DEV_PORT="${RUN_DEV_PORT:-8100}"
 
 # Pre-flight (finding 6): a port already held by an older stack is the
 # classic dev failure mode. The new uvicorn dies with "address already in
@@ -96,17 +101,6 @@ require_free_port() {
     return 1
   fi
 }
-
-require_free_port 8100 "participant API"
-require_free_port 8101 "staff/admin API"
-
-# Single source of truth for the API port (PR #115 review follow-up): the
-# uvicorn launch below binds it and wait_for_api probes
-# http://127.0.0.1:$RUN_DEV_PORT/health. Keeping the pair on one variable
-# stops the bind and the probe from drifting apart. Default 8100; override
-# with RUN_DEV_PORT=... (resolved at call time like the RUN_DEV_HEALTH_*
-# knobs, so tests and callers can retune it without re-sourcing).
-RUN_DEV_PORT="${RUN_DEV_PORT:-8100}"
 
 # ---------------------------------------------------------------------------
 # wait_for_api: bounded /health retry for the tail of this script (AUD-034).
@@ -178,10 +172,29 @@ sys.exit(0 if isinstance(payload, dict) and payload.get("status") == "ok" else 1
 }
 
 # Lib mode (tests source this file to reuse wait_for_api without starting a
-# stack): stop after the definitions, before dev_db.sh/migrate/seed/nohup.
+# stack): stop after ALL the definitions above — cleanup, require_free_port,
+# wait_for_api — and before EVERY side effect below: the trap installation,
+# the port pre-flight, dev_db.sh/migrate/seed/nohup. A sourced run must not
+# touch the sourcing shell or any already-running stack: the e2e CI job
+# runs scripts/tests/test_run_dev_health.sh while its own live stack holds
+# :8100/:8101, so executing the port checks at source time (the guard used
+# to sit below them) failed the test with "port already in use", and
+# installing this launcher's traps would hijack the test's own EXIT trap.
 if [ "${RUN_DEV_LIB:-0}" = "1" ]; then
   return 0 2>/dev/null || exit 0
 fi
+
+# --- execution starts here: failure contract, pre-flight, stack bring-up -----
+
+# ERR prints where the launcher failed (set -E makes the trap fire inside
+# functions and subshells too); the EXIT trap does the actual cleanup.
+trap cleanup EXIT
+trap 'echo "run_dev.sh: failing at line $LINENO (command: ${BASH_COMMAND})" >&2' ERR
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+require_free_port "${RUN_DEV_PORT}" "participant API"
+require_free_port 8101 "staff/admin API"
 
 bash "$REPO_ROOT/scripts/dev_db.sh"
 DB=bughunt PGUSER="${PGUSER:-pgadmin}" PGPASSWORD="${PGPASSWORD:-}" "$REPO_ROOT/scripts/migrate.sh"
@@ -234,11 +247,17 @@ launch_bg() {
 # processes) so the documented PGPORT escape hatch reaches this process too —
 # the settings default hardcodes 127.0.0.1:5434 and would silently ignore it.
 # The bind port follows the shared RUN_DEV_PORT knob (PR #115 review): the
-# same variable wait_for_api below probes, so bind and probe cannot drift.
-(cd "$REPO_ROOT/backend" && nohup env -u PYTHONPATH -u DATABASE_URL_GT -u DATABASE_URL_ADMIN \
+# same variable wait_for_api above probes, so bind and probe cannot drift.
+# Launched through launch_bg so PARTICIPANT_PID is the real server process:
+# the kill -0 liveness check in wait_for_readyz and the cleanup trap address
+# the actual uvicorn, not a wrapper shell (an earlier inline `( ... &)`
+# wiring left PARTICIPANT_PID empty, so readiness could never confirm the
+# process and cleanup could not stop it).
+PARTICIPANT_PID=$(launch_bg "$REPO_ROOT/logs/api.log" \
+  env -u PYTHONPATH -u DATABASE_URL_GT -u DATABASE_URL_ADMIN \
   -u GT_ADMIN_PASSWORD -u GT_READER_PASSWORD -u GT_AUTHOR_PASSWORD \
   DATABASE_URL_APP="postgresql+psycopg://app_api:app_api_dev@127.0.0.1:${PGPORT}/bughunt" \
-  "$PYTHON" -m uvicorn app.participant_app:app --host 127.0.0.1 --port "${RUN_DEV_PORT}" > "$REPO_ROOT/logs/api.log" 2>&1 &)
+  "$PYTHON" -m uvicorn app.participant_app:app --host 127.0.0.1 --port "${RUN_DEV_PORT}")
 # Staff/admin API (admin origin): own credential pair (admin_api + gt_author),
 # explicit DSNs (defaults match the roles dev_db.sh creates on the dev
 # cluster). Equivalent of the compose `staff-api` service and
@@ -339,14 +358,14 @@ wait_for_worker() {
   return 1
 }
 
-wait_for_readyz "participant API" "http://127.0.0.1:8100/readyz" "$PARTICIPANT_PID" "$REPO_ROOT/logs/api.log"
+wait_for_readyz "participant API" "http://127.0.0.1:${RUN_DEV_PORT}/readyz" "$PARTICIPANT_PID" "$REPO_ROOT/logs/api.log"
 wait_for_readyz "staff/admin API" "http://127.0.0.1:8101/readyz" "$STAFF_PID" "$REPO_ROOT/logs/staff-api.log"
 wait_for_worker "$WORKER_PID" "$REPO_ROOT/logs/worker.log"
 
 # Only now is the launch verified: the EXIT trap above becomes a no-op and
 # the three processes stay up after this script exits.
 LAUNCH_OK=1
-echo "Participant API:    http://127.0.0.1:8100  (app_api only; no GT credential, fails closed if one is set) — pid $PARTICIPANT_PID, logs/api.log"
+echo "Participant API:    http://127.0.0.1:${RUN_DEV_PORT}  (app_api only; no GT credential, fails closed if one is set) — pid $PARTICIPANT_PID, logs/api.log"
 echo "Staff/admin API:    http://127.0.0.1:8101  (admin_api + gt_author; logs/staff-api.log) — pid $STAFF_PID"
 echo "Evaluator worker:   evaluator_worker.py  (evaluator_app + gt_reader; logs/worker.log) — pid $WORKER_PID"
 echo "E2E journey against this split stack:"

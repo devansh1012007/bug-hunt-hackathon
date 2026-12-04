@@ -658,6 +658,13 @@ jobs:
       GT_ADMIN_PASSWORD: smoke-gt-admin-password
       SCHEDULER_PASSWORD: smoke-scheduler-password
       JWT_SECRET: smoke-jwt-secret-0123456789abcdef0123456789abcdef
+      # VERIFICATION_SECRET (PR #71 review / D-005): docker-compose.yml marks
+      # it required on all three services (${VAR:?} interpolation), so this
+      # job must provide a dev-marked value too or every compose subcommand
+      # (build/up/logs/down) fails at interpolation time. Same dev marker the
+      # e2e job and scripts/run_dev.sh use; the production gate refuses this
+      # spelling by rule.
+      VERIFICATION_SECRET: smoke-verification-secret-not-for-production-0123456789abcdef
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (actions/checkout)
       - name: Build the backend image
