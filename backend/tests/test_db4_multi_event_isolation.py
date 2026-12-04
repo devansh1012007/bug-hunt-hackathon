@@ -498,8 +498,7 @@ def test_idempotency_key_replay_is_event_scoped(world, client):
     assert body.get("replay") is True
     assert body["receipt_code"] == by_event[ctx["event_b"]]["receipt_code"]
     rows = _rows(
-        "SELECT count(*) AS n FROM app.submissions "
-        "WHERE author_id = CAST(:u AS uuid) AND idempotency_key = :k",
+        "SELECT count(*) AS n FROM app.submissions WHERE author_id = CAST(:u AS uuid) AND idempotency_key = :k",
         {"u": ctx["multi_id"], "k": key},
     )
     assert rows[0]["n"] == 2, "the same-event replay must not create a third row"
