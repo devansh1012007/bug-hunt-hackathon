@@ -764,4 +764,56 @@ the frontend gates (lint, 168 node tests, tsc build). The resolved
 login-TOCTOU question of the audit needed no change. F-027 (theoretical
 seq-scan shape on the tenant-less probe) was deliberately left as
 recorded follow-up: the probe locks and rolls back immediately and the
-table is event-scale small.
+table is event-scale small. (Correction 2026-12-04, same session later:
+F-027 was subsequently closed - see the F-027 closure + review-round-3
+entry below. The deferral above stands as the dated pre-closure record
+only.)
+
+## F-027 closure + review round 3 (2026-12-04, same session continuation)
+
+F-027, the one finding the remediation round deferred (theoretical
+seq-scan shape on the tenant-less login ambiguity probe
+`SELECT ... FROM app.users WHERE lower(email) = :e FOR UPDATE` in
+routers/auth.py), was closed after the two review rounds: migration
+`0031_users_login_email_probe_index.sql` (commit f4c9cb5) adds the plain,
+NON-UNIQUE functional index `ix_app_users_lower_email` ON
+app.users (lower(email)) - the 0030 tenant-scoped unique's leading
+tenant_id column cannot serve the tenant-less probe - catalog-pinned in
+test_db4_tenant_email.py with the same PG-version-robust fold as the 0030
+index test. This closes the last of the audit's 33 findings.
+
+Three fresh-context reviewer agents (R1 migration/database lens, R2
+application/runtime lens, R3 tests/docs/CI lens) then reviewed f4c9cb5,
+and R2 additionally re-verified F-001's per-user effective deadline,
+F-007's one lock order, and F-008's lease-ownership guard at HEAD.
+R2's verdict on the fix's runtime logic: approve, no findings (the probe
+predicate matches the index expression; FOR UPDATE locking semantics
+unchanged; no query anywhere gains or loses semantics; every
+commit-message claim verified true). R1 confirmed the migration
+discipline (plain CREATE INDEX, IF NOT EXISTS guard, slot 0031
+collision-free against origin/main, dependency only on 0001) and the
+F-003 renumber spot-check (content unchanged; the REVOKE ordering still
+load-bearing in every resulting chain, including the post-merge
+interleaved order). R3 confirmed the test fold is false-fail-safe and
+false-pass-safe, and mapped all 33 findings to their remediation
+commits (none open). R1/R3 flagged six doc-sync residues left behind by
+f4c9cb5's narrow chain-record sync (the stale deferral note above, the
+MIGRATION_RUNBOOK sequence stopping at 0030, the SCHEMA_MAP chart
+without a 0031 row, the DATA_MODEL header still saying through 0030,
+one em dash in the added sequence sentence, and the 0031 comment's
+vacuous "admin lookup" phrase); all six folded in the review-fold
+commit that carries this entry.
+
+Verification for this round: the eight DB-4-area test modules (tenant
+email, multi-event isolation, catalog integrity, transitional, flow
+auto-submit, submission fence, worker auto-submit, worker jobs) green
+(75 passed, 1 skipped) after a from-scratch drop/create/migrate of the
+test database (fresh chain 0001 through 0031); then the full backend
+suite, all 75 test files in three shards: 1008 passed, 1 skipped, 0
+failures, against local PostgreSQL 16.2. CI workflow_dispatch on exact
+HEAD f4c9cb5 (run 47222663269): 15/16 green; gitleaks alone failing on
+the other branch's commits (fix/rem-002-process-isolation - both
+flagged commits verified absent from this branch's history, both files
+absent from this tree); local gitleaks 8.24.3 over this branch's
+remediation range, vs-main range and first-parent range: zero findings.
+Post-fold CI dispatch on the new HEAD recorded in the PR thread.

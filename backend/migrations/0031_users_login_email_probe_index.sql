@@ -7,8 +7,10 @@
 -- supporting index: the tenant-scoped unique's leading column is tenant_id,
 -- so the probe ran a sequential scan (pre-existing shape, noted as immaterial
 -- at event scale by the audit). This adds a plain, NON-UNIQUE functional
--- index on lower(email) so the probe - and any admin lookup that resolves an
--- email without a tenant - reads through an index instead.
+-- index on lower(email) so the probe - and any future lookup that resolves
+-- an email without a tenant - has an index it can use (the two live
+-- admin/registration lookups at time of writing are tenant-scoped and
+-- already served by the 0030 unique).
 --
 -- Deliberately NOT unique: the same lower(email) may legally exist in several
 -- tenants since 0030; this index adds lookup structure only and changes no

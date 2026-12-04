@@ -64,6 +64,7 @@ origin/main advances:   0026_level_artifact_scoring.sql + 0027_submission_ticket
                         (double-books 0026 and consumes the 0027 slot)
 Devansh DB-4 adds:      0029_db4_constraint_hardening.sql                       (authored 0026, moved to 0027 by D-3, renumbered to 0029 pre-merge - audit F-003)
 Devansh DB-4 adds:      0030_db4_tenant_scoped_email.sql                       (authored 0028, renumbered with the pair)
+Devansh DB-4 adds:      0031_users_login_email_probe_index.sql                 (audit F-027 closure, 2026-12-04; index-only, no slot history)
 ```
 
 - `0029` objects are DDL-disjoint from the 0025/0026 objects (its one grant-level touch on the

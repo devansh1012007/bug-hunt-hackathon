@@ -35,8 +35,9 @@ DO-block pre-check refuses to run over dirty data (0004/0005 convention).
   in lexicographic filename order; tracking via `app.schema_migrations`.
 - Sequence on a DB that already has the live chain (pre-merge 2026-12-04: …
   `0025_event_scoped_flow_uniqueness` → `0026_level_ticket_results` → `0029_db4_constraint_hardening`
-  → `0030_db4_tenant_scoped_email`; post-merge, main's `0026_level_artifact_scoring` and
-  `0027_submission_ticket_result_bounds` sit in their own slots and the pair keeps its order):
+  → `0030_db4_tenant_scoped_email` → `0031_users_login_email_probe_index`; post-merge, main's
+  `0026_level_artifact_scoring` and `0027_submission_ticket_result_bounds` sit in their own slots
+  and the DB-4 files keep their order):
   1. `0025_event_scoped_flow_uniqueness.sql` (Archit's - LANDED via PR #93 + PR #99) - expand/
      contract of the three participant keys; idempotent; duplicate pre-check.
   2. `0026_level_ticket_results.sql` (main; renamed from 0025_level_ticket_results.sql -
@@ -50,6 +51,16 @@ DO-block pre-check refuses to run over dirty data (0004/0005 convention).
      preserved; narrows the runtime-role grant on `app.level_ticket_results` (the F-D-06/07
      drift, DECISIONS D-5) AFTER that table exists - the lexicographic order is now
      load-bearing, which is exactly why the renumber was required.
+  4. `0030_db4_tenant_scoped_email.sql` (Devansh's Wave 3; authored 0028, renumbered with the
+     pair) - drops the global `ix_app_users_email`, creates the tenant-scoped UNIQUE
+     `ix_app_users_tenant_email` on (tenant_id, lower(email)), and lands the optional
+     tenant slug login contract; preflight and deploy-order notes in the
+     deploy-order section below (login tenant resolution deploys BEFORE the index
+     goes live).
+  5. `0031_users_login_email_probe_index.sql` (Devansh's; audit F-027 closure) - plain,
+     NON-UNIQUE functional index `ix_app_users_lower_email` on (lower(email)) serving
+     the tenant-less login ambiguity probe in routers/auth.py (the 0030 unique's leading
+     tenant_id column cannot serve it); index-only, no preflight, no constraints touched.
   - Renumber note: `0025_event_scoped_flow_uniqueness.sql` (Archit's) is never renumbered.
 - Deploy order constraint (code ↔ schema):
   - Wave 2 query predicates are event-scoped in code FIRST - they are correct under both
@@ -111,10 +122,15 @@ SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint
    'fk_execution_leases_worker', 'fk_execution_results_lease');
 -- pg_indexes carries unqualified tablename: filter on schemaname too
 SELECT schemaname, indexname, indexdef FROM pg_indexes
- WHERE (schemaname, tablename) IN (('app','review_items'), ('gt','gt_revisions'));
+ WHERE (schemaname, tablename) IN (('app','review_items'), ('gt','gt_revisions'),
+                                    ('app','users'));
 -- expect: ix_app_review_items_active_queue on app.review_items
 --         (priority, created_at, id) WHERE status IN ('open','claimed')
 --         and gt.ix_gt_gt_revisions_challenge_version_id DROPPED (subsumed by the unique).
+--         on app.users (0030/0031): UNIQUE ix_app_users_tenant_email
+--         (tenant_id, lower(email)) plus the plain ix_app_users_lower_email
+--         (lower(email)) serving the tenant-less login probe; the global
+--         ix_app_users_email DROPPED by 0030.
 -- review queue EXPLAIN evidence per PLAN.md §5 EXPLAIN matrix (default / explicit-status /
 -- claimed_by / admin-count shapes) recorded in WAVE_LOG when run.
 ```
