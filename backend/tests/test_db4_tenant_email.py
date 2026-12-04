@@ -37,7 +37,7 @@ from contextlib import contextmanager as _admin_contextmanager
 
 import psycopg
 import pytest
-from conftest import ADMIN_URL, PGPORT
+from conftest import ADMIN_URL, PGPORT, login_response
 from sqlalchemy import create_engine as _admin_create_engine
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -260,7 +260,10 @@ def test_same_email_twice_in_one_tenant_rejected_by_new_index(client):
     )
 
 
-def test_within_tenant_duplicate_registration_maps_to_4xx(client):
+def test_within_tenant_duplicate_registration_maps_to_4xx(client, staff_identity_app_session):
+    # staff_identity_app_session: /v1/auth/register INSERTs app.users, which
+    # main's PR #74 revoked from the app_api runtime role (see the sibling
+    # test in test_admin_managed_accounts.py).
     """(b, API leg) The registration path maps the within-tenant duplicate to
     the pre-existing 'email already registered' 4xx — never a 500. The first
     account is created with mixed-case spelling via SQL; the API registration
@@ -273,7 +276,10 @@ def test_within_tenant_duplicate_registration_maps_to_4xx(client):
     seed_tenant = _scalar("SELECT tenant_id FROM app.users WHERE email = 'admin@example.com'", {})
     _create_user(seed_tenant, "Wave3.Register.Dup@Example.com", with_password=False)
 
-    admin_login = client.post("/v1/auth/login", json={"email": "admin@example.com", "password": "Dev-only!Passw0rd!"})
+    # PR-71 F4 portal gate: the seeded admin is a staff-role account, so the
+    # shared login must be posted on the staff origin (conftest.login_response
+    # routes it); a bare gateway post is answered 403 AUTH_WRONG_PORTAL.
+    admin_login = login_response(client, "admin@example.com", "Dev-only!Passw0rd!")
     assert admin_login.status_code == 200, admin_login.text
     admin = TestClient(client.app)
     admin.headers.update({"Authorization": f"Bearer {admin_login.json()['access_token']}"})
@@ -301,11 +307,17 @@ def test_login_with_explicit_tenant_resolves_unambiguously(client):
     each slug resolves to exactly that tenant's account (server-side resolution,
     user id asserted per tenant), including a mixed-case email spelling."""
     world = _two_tenant_duplicate_world("wave3-login")
+    # The duplicate-world users are reviewer-role accounts, so their logins
+    # (tenant slug or not) are served by the STAFF portal: posting them bare
+    # on the participant gateway is answered 403 AUTH_WRONG_PORTAL (PR-71 F4).
+    from fastapi.testclient import TestClient as _TC
+
+    staff_login = _TC(client.app.staff_app)
     for tenant_id, slug, expected in (
         (world["tenant_a"], world["slug_a"], world["user_a"]),
         (world["tenant_b"], world["slug_b"], world["user_b"]),
     ):
-        response = client.post("/v1/auth/login", json={"email": DUP_EMAIL, "password": PW, "tenant": slug})
+        response = staff_login.post("/v1/auth/login", json={"email": DUP_EMAIL, "password": PW, "tenant": slug})
         assert response.status_code == 200, response.text
         body = response.json()
         assert body["user"]["id"] == expected, "explicit slug must resolve to THAT tenant's account"
@@ -315,7 +327,7 @@ def test_login_with_explicit_tenant_resolves_unambiguously(client):
         assert me.status_code == 200, me.text
         assert me.json()["tenant_id"] == tenant_id
 
-    mixed_case = client.post(
+    mixed_case = staff_login.post(
         "/v1/auth/login",
         json={"email": DUP_EMAIL.upper(), "password": PW, "tenant": world["slug_b"]},
     )
@@ -426,7 +438,9 @@ def test_challenge_commands_created_by_fk_valid_insert_ok_orphan_rejected(client
 # --- 5. concurrent same-tenant registration convergence (F-002) -----------------
 
 
-def test_concurrent_same_tenant_registrations_converge_to_one_row(client):
+def test_concurrent_same_tenant_registrations_converge_to_one_row(client, staff_identity_app_session):
+    # staff_identity_app_session: the racing /v1/auth/register INSERTs write
+    # app.users, admin_api's surface in production (PR #71 review finding 2);
     """(F-002) N concurrent POST /v1/auth/register for the same (tenant, email)
     converge: exactly one success (the route's declared status is 201), every
     loser the 422 VALIDATION_ERROR "already registered" mapping, zero 500s,
@@ -446,7 +460,9 @@ def test_concurrent_same_tenant_registrations_converge_to_one_row(client):
 
     from fastapi.testclient import TestClient
 
-    admin_login = client.post("/v1/auth/login", json={"email": "admin@example.com", "password": "Dev-only!Passw0rd!"})
+    # PR-71 F4 portal gate: the seeded admin is a staff-role account — route
+    # the login on the staff origin (conftest.login_response).
+    admin_login = login_response(client, "admin@example.com", "Dev-only!Passw0rd!")
     assert admin_login.status_code == 200, admin_login.text
     admin = TestClient(client.app)
     admin.headers.update({"Authorization": f"Bearer {admin_login.json()['access_token']}"})
