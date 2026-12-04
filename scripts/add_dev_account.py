@@ -57,9 +57,19 @@ def main() -> None:
         if tenant_id is None:
             sys.exit("no tenant found; run the backend seed first (backend/.venv/bin/python backend/seed.py --reset)")
 
-        dup = s.execute(text("SELECT id FROM app.users WHERE email = :e"), {"e": args.email}).scalar_one_or_none()
-        if dup is not None:
-            sys.exit(f"user {args.email} already exists; pick another email")
+        # Post-0031 (ix_app_users_tenant_email) the same lower(email) may
+        # legally exist in several tenants, so a plain
+        # `WHERE email = :e` + scalar_one_or_none() would both miss case
+        # variants and raise MultipleResultsFound on the multi-tenant case.
+        # Probe case-insensitively with .first() semantics (LIMIT 2 to detect
+        # >1) and refuse on ANY existing row.
+        dup_rows = s.execute(
+            text("SELECT id FROM app.users WHERE lower(email) = lower(:e) LIMIT 2"),
+            {"e": args.email},
+        ).fetchall()
+        if dup_rows:
+            already = "" if len(dup_rows) == 1 else " (in more than one tenant)"
+            sys.exit(f"user {args.email} already exists{already}; pick another email")
 
         uid = str(uuid7())
         s.execute(
