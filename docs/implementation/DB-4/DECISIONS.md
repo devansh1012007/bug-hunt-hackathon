@@ -15,7 +15,7 @@ answered, the items they gate stay blocked as noted; independent work proceeds.
 
 | # | Question | Recommended default | Status | Gates |
 | --- | --- | --- | --- | --- |
-| Q1 | Email identity: globally unique, or unique within a tenant? | Tenant-local ONLY if login gains a safe tenant-resolution mechanism (slug, never a raw unauthenticated UUID). Global answer → record decision, NO tenant-local index, raise retiring AUD-026 with the owner. Full consequences + preflight: AUTH_EMAIL_BRIEF.md §5/§4 | ANSWERED (recommended default) - **Activated 2026-12-04 under owner directive "fix everything in DB-4 scope"; pending owner ratification** (D-6) | Wave 3 activation: the `(tenant_id, lower(email))` unique index and any login contract change - ACTIVATED (0030 + LoginIn.tenant) |
+| Q1 | Email identity: globally unique, or unique within a tenant? | Tenant-local ONLY if login gains a safe tenant-resolution mechanism (slug, never a raw unauthenticated UUID). Global answer → record decision, NO tenant-local index, raise retiring AUD-026 with the owner. Full consequences + preflight: AUTH_EMAIL_BRIEF.md §5/§4 | ANSWERED (recommended default) - **Activated 2026-12-04 under owner directive "fix everything in DB-4 scope"; pending owner ratification** (D-6) | Wave 3 activation: the `(tenant_id, lower(email))` unique index and any login contract change - ACTIVATED (0031 + LoginIn.tenant) |
 | Q2 | If tenant-local, what does a user enter/select at login? | Stable tenant slug/code (`app.tenants.slug`, unique today - `0001_init.sql:56-59`), resolved server-side; full option analysis: AUTH_EMAIL_BRIEF.md §3 | ANSWERED (recommended default) - **Activated 2026-12-04 under owner directive "fix everything in DB-4 scope"; pending owner ratification** (D-6) | Same as Q1 - ACTIVATED (additive `LoginIn.tenant`, non-enumerating) |
 | Q3 | Can one participant hold memberships in multiple events at once? | Yes (historical/multi-event support retained); explicit active-event selection with validated membership; never arbitrary `LIMIT 1` | PENDING | Final event-selection contract; see D-2 interim |
 | Q4 | Confirm Archit remains owner of the migration-0003 event-ID uniqueness DDL | Preserve the existing TODO §6 assignment | PENDING (evidence supports preserving; see ARCHIT_STATUS.md) | Any reassignment/absorption of his migration |
@@ -147,7 +147,7 @@ WAVE_LOG's wave3-activation entry):
   the same generic `AUTH_INVALID_CREDENTIALS` as a bad password. Slug omitted → the AEB
   §5.1 count-probe exactly: 0/1 matches → unchanged behavior; >1 → generic
   invalid-credentials (fail closed - never an arbitrary row, AEB §7).
-- **Q6 - adjacent `challenge_commands.created_by` FK: included.** 0030 adds
+- **Q6 - adjacent `challenge_commands.created_by` FK: included.** 0031 adds
   `fk_challenge_commands_created_by FOREIGN KEY (created_by) REFERENCES app.users(id)
   ON DELETE RESTRICT` (Q5's recorded delete default; the nullable column stays nullable).
   The directive's "everything in DB-4 scope" supersedes the prior "track separately"
