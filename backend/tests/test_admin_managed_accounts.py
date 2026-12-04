@@ -250,14 +250,20 @@ def test_admin_only_participant_registration_move_remove_and_password_reset(clie
     assert removed_membership_login.json()["error"]["code"] == "AUTH_INVALID_CREDENTIALS"
 
 
-def test_participant_email_registered_in_other_tenant_creates_fresh_local_account(client):
+def test_participant_email_registered_in_other_tenant_creates_fresh_local_account(
+    client, staff_identity_app_session
+):
+    # staff_identity_app_session: the participant-create route writes
+    # app.users (INSERT), which is admin_api's surface in production (PR #71
+    # review finding 2) — the shared pytest engine runs as the narrowed
+    # app_api role (see the sibling test above).
     """DB-4 Wave 3 (0031): email uniqueness is per tenant, not global.
 
     An email that already exists in ANOTHER tenant must not block participant
     creation here: the existing-account lookup is scoped to the event's tenant
     (AUTH_EMAIL_BRIEF §5.3), so the foreign account is never matched, never
     attached, and a fresh passwordless participant account is created in the
-    admin's tenant and added to the team. On a pre-0028 chain the second
+    admin's tenant and added to the team. On a pre-0031 chain the second
     account hits the old global unique index and this test fails loudly
     (fail-on-pre-fix, same discipline as test_db4_tenant_email.py)."""
     from app.db import app_engine
@@ -312,7 +318,7 @@ def test_participant_email_registered_in_other_tenant_creates_fresh_local_accoun
             .mappings()
             .all()
         )
-        assert len(rows) == 2, "the email now exists once per tenant (0028 tenant-scoped semantics)"
+        assert len(rows) == 2, "the email now exists once per tenant (0031 tenant-scoped semantics)"
         assert {str(row["tenant_id"]) for row in rows} == {str(local_tenant_id), foreign_tenant_id}
         local_row = next(row for row in rows if str(row["tenant_id"]) == str(local_tenant_id))
         assert str(local_row["id"]) == result["participant_id"]

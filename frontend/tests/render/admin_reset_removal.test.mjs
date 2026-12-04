@@ -97,13 +97,15 @@ test('the shipped route table and login source contain no reset references', asy
   assert.ok(!/admins\/reset/.test(loginSrc), 'AdminLogin.tsx must not link a reset route')
 })
 
-test('the admin accounts console calls the step-up-protected admin password-reset endpoint (A-2)', async () => {
+test('pins the admin console reset wiring: step-up-protected POST /v1/admin/users/{id}/password-reset (A-2)', async () => {
   const accountsSrc = await readFile(ACCOUNTS_SRC, 'utf8')
   // The login-page removal is pinned above; this pins the accounts console's
-  // own reset CTA: it must call the real admin operation
-  // (POST /v1/admin/users/{user_id}/password-reset), not the absent
-  // self-service route POST /v1/auth/password/reset-request, and must follow
-  // the shared step-up gate every other privileged admin page uses.
+  // reset CTA wiring at the SOURCE level — the real admin operation
+  // (POST /v1/admin/users/{user_id}/password-reset) must be called, not the
+  // absent self-service route POST /v1/auth/password/reset-request, and the
+  // flow must follow the shared step-up gate. A behavioral render pin
+  // (mocked step-up + captured fetch) remains future work; the harness
+  // now records request bodies, so it can be built on this foundation.
   assert.ok(
     !accountsSrc.includes('/v1/auth/password/reset-request'),
     'the absent self-service reset route must not be called',

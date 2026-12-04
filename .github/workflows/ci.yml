@@ -301,6 +301,10 @@ jobs:
           echo "One or more backend test shards did not pass." >&2
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (actions/checkout)
+        # PR #89 review F-4: the guard must run on red suites too (a failed
+        # shard previously skipped every later step, so registration drift
+        # was checked exactly when the guard could never run).
+        if: always()
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 (actions/setup-python)
         with:
           python-version: '3.12'
@@ -311,6 +315,7 @@ jobs:
       # the participant-panel PR and four older ones were all unexecuted).
       # This guard makes that omission fail the required check instead.
       - name: Guard - every backend test file must be listed in a shard
+        if: always()
         # PR #72 fix (R6-5): the membership check is scoped to the
         # backend-test-shards matrix test lists plus the process-isolation
         # pytest invocation — a filename that only survives in a comment or a
@@ -323,6 +328,18 @@ jobs:
           # in a comment does not count as listed)
           matrix_listed=$(awk '/^  backend-test-shards:/{f=1;next} /^  backend-tests:/{f=0} f' .github/workflows/ci.yml \
             | grep -v '^[[:space:]]*#' | grep -oE '(^|[[:space:]])tests/test_[A-Za-z0-9_]+\.py' | sed 's/^[[:space:]]*//' | sort)
+          # PR #89 review F-6: fail closed on region drift — a renamed or
+          # inserted job anchor would otherwise widen an extraction region
+          # and count unrelated tests/test_*.py mentions as shard coverage.
+          stray_keys=$(awk '/^  backend-test-shards:/{f=1;next} /^  backend-tests:/{f=0} f' .github/workflows/ci.yml \
+            | grep -E '^  [A-Za-z0-9_-]+:' || true)
+          stray_keys="$stray_keys$(awk '/^  process-isolation:/{f=1;next} /^  backend-e2e:/{f=0} f' .github/workflows/ci.yml \
+            | grep -E '^  [A-Za-z0-9_-]+:' || true)"
+          if [ -n "$stray_keys" ]; then
+            echo "ERROR: a guard extraction region swallowed an unexpected job key (anchor renamed or inserted between anchors); the region is no longer the expected adjacent pair:" >&2
+            printf '%s\n' "$stray_keys" >&2
+            exit 1
+          fi
           # every tests/ path named by the process-isolation job's run steps.
           # R8-3/R7-1: the region ends at the ADJACENT job (backend-e2e), not
           # the next-next one - spanning e2e let its scripts/tests/ paths (and
@@ -333,7 +350,7 @@ jobs:
           for file in backend/tests/test_*.py; do
             name=$(basename "$file")
             listed="tests/$name"
-            if ! { printf '%s\n%s\n' "$matrix_listed" "$isolation_listed" | grep -qx "$listed"; }; then
+            if ! { printf '%s\n%s\n' "$matrix_listed" "$isolation_listed" | grep -qxF "$listed"; }; then
               echo "ERROR: $name is not referenced by the backend-test-shards matrix or the process-isolation pytest; it would never run in CI." >&2
               status=1
             fi
