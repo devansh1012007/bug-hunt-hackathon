@@ -6,6 +6,7 @@ behavior, the frozen transition hook, and fault-hook gating.
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager as _admin_contextmanager
 
 from app.config import settings
 from app.workspace import encode_document, reset_admission_state
@@ -18,7 +19,22 @@ from sqlalchemy.orm import sessionmaker as _admin_sessionmaker
 # Fixture identity: main's PR #74 review fix revoked INSERT on app.users from
 # the app_api runtime role, so account-provisioning fixtures below run on the
 # privileged admin engine (the same identity seed.py uses for provisioning).
-AdminSession = _admin_sessionmaker(bind=_admin_create_engine(ADMIN_URL), expire_on_commit=False)
+# admin_session mirrors app.db.app_session's commit-on-exit semantics.
+_admin_engine_obj = _admin_create_engine(ADMIN_URL)
+_AdminSessionMaker = _admin_sessionmaker(bind=_admin_engine_obj, expire_on_commit=False)
+
+
+@_admin_contextmanager
+def admin_session():
+    s = _AdminSessionMaker()
+    try:
+        yield s
+        s.commit()
+    except Exception:
+        s.rollback()
+        raise
+    finally:
+        s.close()
 
 
 def _fenced_workspace(client: TestClient, emails=None):
@@ -627,7 +643,7 @@ def test_fence_closes_a_cold_member_whose_rows_were_preseeded_outside_the_transa
 
     # a cold member: in the team, with a user row, with NO participant rows
     # (the admin add-member shape - admin.py inserts only team_members)
-    with AdminSession() as s:
+    with admin_session() as s:
         lead = s.execute(text("SELECT id FROM app.users WHERE email = :e"), {"e": "p1.team1@example.com"}).scalar_one()
         cold = str(__import__("uuid").uuid4())
         s.execute(
@@ -658,7 +674,7 @@ def test_fence_closes_a_cold_member_whose_rows_were_preseeded_outside_the_transa
 
     assert scan_and_submit_fenced() == 1
 
-    with AdminSession() as s:
+    with admin_session() as s:
         rows = s.execute(
             text("SELECT count(*) FROM app.participant_pointers WHERE user_id = CAST(:u AS uuid)"),
             {"u": cold},
