@@ -227,6 +227,86 @@ def test_admin_only_participant_registration_move_remove_and_password_reset(clie
     assert removed_membership_login.json()["error"]["code"] == "AUTH_INVALID_CREDENTIALS"
 
 
+def test_participant_email_registered_in_other_tenant_creates_fresh_local_account(client):
+    """DB-4 Wave 3 (0031): email uniqueness is per tenant, not global.
+
+    An email that already exists in ANOTHER tenant must not block participant
+    creation here: the existing-account lookup is scoped to the event's tenant
+    (AUTH_EMAIL_BRIEF §5.3), so the foreign account is never matched, never
+    attached, and a fresh passwordless participant account is created in the
+    admin's tenant and added to the team. On a pre-0028 chain the second
+    account hits the old global unique index and this test fails loudly
+    (fail-on-pre-fix, same discipline as test_db4_tenant_email.py)."""
+    from app.db import app_engine, app_session
+    from sqlalchemy import text
+
+    admin = _staff(client, "admin@example.com")
+    admin.post("/v1/auth/step-up", json={"password": STAFF_PW}).raise_for_status()
+    event_id = admin.get("/v1/admin/events").json()["events"][0]["id"]
+    team = admin.post(
+        f"/v1/admin/events/{event_id}/teams",
+        json={"name": f"Cross tenant team {uuid.uuid4().hex[:8]}"},
+    )
+    assert team.status_code == 201, team.text
+    team_id = team.json()["team_id"]
+
+    foreign_email = f"cross-tenant-{uuid.uuid4().hex[:10]}@example.com"
+    with app_session() as s:
+        local_tenant_id = s.execute(
+            text("SELECT tenant_id FROM app.users WHERE email = 'admin@example.com'")
+        ).scalar_one()
+        foreign_tenant_id = str(uuid.uuid4())
+        s.execute(
+            text("INSERT INTO app.tenants (id, name, slug) VALUES (CAST(:i AS uuid), :n, :slug)"),
+            {"i": foreign_tenant_id, "n": "Foreign tenant world", "slug": f"foreign-{uuid.uuid4().hex[:10]}"},
+        )
+        foreign_user_id = str(uuid.uuid4())
+        s.execute(
+            text(
+                "INSERT INTO app.users (id, tenant_id, email, name, role, password_hash) "
+                "VALUES (CAST(:i AS uuid), CAST(:t AS uuid), :e, :n, 'participant', NULL)"
+            ),
+            {"i": foreign_user_id, "t": foreign_tenant_id, "e": foreign_email, "n": "Foreign Tenant Participant"},
+        )
+
+    # Mixed-case request spelling: the lookup must still normalize on
+    # lower(email) while resolving only inside the admin's tenant.
+    registered = admin.post(
+        f"/v1/admin/events/{event_id}/participants",
+        json={"email": foreign_email.upper(), "name": "Local Tenant Participant", "team_id": team_id},
+    )
+    assert registered.status_code == 201, registered.text
+    result = registered.json()
+    assert result["password_setup_required"] is True
+    assert result["participant_id"] != foreign_user_id
+
+    with app_engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text("SELECT id, tenant_id, role, password_hash FROM app.users WHERE lower(email) = :e"),
+                {"e": foreign_email},
+            )
+            .mappings()
+            .all()
+        )
+        assert len(rows) == 2, "the email now exists once per tenant (0028 tenant-scoped semantics)"
+        assert {str(row["tenant_id"]) for row in rows} == {str(local_tenant_id), foreign_tenant_id}
+        local_row = next(row for row in rows if str(row["tenant_id"]) == str(local_tenant_id))
+        assert str(local_row["id"]) == result["participant_id"]
+        assert local_row["role"] == "participant"
+        assert local_row["password_hash"] is None
+        local_membership = conn.execute(
+            text("SELECT count(*) FROM app.team_members WHERE user_id = CAST(:u AS uuid)"),
+            {"u": result["participant_id"]},
+        ).scalar_one()
+        foreign_membership = conn.execute(
+            text("SELECT count(*) FROM app.team_members WHERE user_id = CAST(:u AS uuid)"),
+            {"u": foreign_user_id},
+        ).scalar_one()
+    assert local_membership == 1, "the fresh local account is attached to the requested team"
+    assert foreign_membership == 0, "the other tenant's account is never attached cross-tenant"
+
+
 def test_unregistered_participant_cannot_be_created_without_admin(client):
     from conftest import participant_client
 
