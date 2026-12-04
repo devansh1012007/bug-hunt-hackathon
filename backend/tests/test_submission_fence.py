@@ -514,14 +514,18 @@ def test_ended_stage_manual_submit_still_refused(client):
 def test_ended_stage_auto_still_respects_not_due(client):
     """Finding (ended-stage fence): the 'ended' semantics do not bypass the
     §7.2 deadline gate - an auto fence on an ended stage whose live deadline
-    is still in the future stays NOT_DUE (the scan retries until due)."""
+    (PR #72: the early-close base ended_at, tightened from ends_at) plus its
+    grace window is still open stays NOT_DUE (the scan retries until due).
+    The stage's grace is widened for the test so the window is deterministic
+    wall-clock margin, not a milliseconds race with the statement clock."""
     from app.errors import ApiError
     from app.workspace_submissions import submit_workspace_level
 
     pc, data = _fenced_workspace(client)
     db_exec(
         "UPDATE app.stages SET status = 'ended', ended_at = now(), "
-        "ends_at = now() + interval '30 minutes' WHERE kind = 'level' AND ordinal = 3"
+        "ends_at = now() + interval '30 minutes', grace_seconds = 300 "
+        "WHERE kind = 'level' AND ordinal = 3"
     )
     try:
         submit_workspace_level(
@@ -535,3 +539,54 @@ def test_ended_stage_auto_still_respects_not_due(client):
         raise AssertionError("auto fence on an ended stage before the deadline must be NOT_DUE")
     except ApiError as exc:
         assert exc.code == "NOT_DUE"
+
+
+def test_fence_deadline_contract_grace_window_and_early_close(client):
+    """PR #72 fix (R5-3): the workspace fence applies the SAME deadline
+    contract as every acceptance path - the stage's grace window on both
+    triggers, and an early admin close (ended_at) tightening the base.
+
+    Phase A (grace window): the deadline passed by 1 second while the
+    stage's grace (default 3 s) still covers the instant. The fence must NOT
+    fire (the auto scan finds nothing due), and a manual submit is ACCEPTED
+    (202) - where the old fence refused with 409 ROUND_ENDED at the bare
+    deadline while a levels-API submit in the same instant was accepted.
+
+    Phase B (early close): a second team's stage is ended by an admin well
+    before its scheduled end (ends_at stays 30 minutes out, ended_at is 1
+    minute past). The fence must fire at the early-close base, not wait for
+    the scheduled end - matching the legacy scanner and the participant
+    gates.
+    """
+    from app.db import app_session
+    from app.workspace_submissions import scan_and_submit_fenced
+    from sqlalchemy import text
+
+    # Phase A: grace window
+    pc, data = _fenced_workspace(client)
+    db_exec(
+        "UPDATE app.stages SET ends_at = now() - interval '1 second' WHERE kind = 'level' AND ordinal = 3"
+    )
+    assert scan_and_submit_fenced() == 0, "the fence must not fire while the grace window is open"
+    manual = _submit(pc, data["workspace_id"], "grace-window-manual-key-0001")
+    assert manual.status_code == 202, manual.text
+    assert manual.json()["replay"] is False
+
+    # Phase B: early close on the second team's stage
+    pc2, data2 = _fenced_workspace(client, emails=__import__("flow_helpers").TEAM2)
+    db_exec(
+        "UPDATE app.stages SET status = 'ended', ended_at = now() - interval '1 minute', "
+        "ends_at = now() + interval '30 minutes' WHERE kind = 'level' AND ordinal = 3"
+    )
+    assert scan_and_submit_fenced() == 1, "the fence must fire at the early-close base (ended_at), not ends_at"
+    with app_session() as s:
+        ws = (
+            s.execute(
+                text("SELECT status, write_epoch FROM app.workspace_state WHERE workspace_id = CAST(:w AS uuid)"),
+                {"w": data2["workspace_id"]},
+            )
+            .mappings()
+            .one()
+        )
+        assert ws["status"] == "materializing", "the early-closed stage's workspace was fenced"
+        assert int(ws["write_epoch"]) == 2

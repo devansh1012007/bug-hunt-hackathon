@@ -186,3 +186,65 @@ WAVE_LOG's wave3-activation entry):
   DB-5 owner pass): the participant login "must be attached to a team" gate
   (`routers/auth.py`) is not yet tenant-predicated - downstream queries all remain
   `p.tenant_id`-scoped and fail closed, so no boundary is crossed.
+
+### D-7 (2026-12-04, PR #72 merge-audit round) - Workspace-fence deadline contract; one residual owner question
+
+The PR #72 merge audit (fresh-context reviewers R3/R5) found the workspace fence was the
+ONLY acceptance path applying neither the stage's grace window nor an early admin close:
+
+- Grace: the fence fired at the bare deadline and refused manual workspace submits from
+  the deadline instant, while the levels API accepted the same user until `eff_end +
+  grace` - a 409-vs-202 divergence inside the grace window, and the fence's auto close
+  killed the grace promise entirely for L3/L4 teams (their level closed at the deadline
+  before the grace window existed for them).
+- Early close: an admin end (`ended_at` earlier than `ends_at`) moved every participant
+  gate and the legacy scanner, but the fence's deadline stayed `ends_at`-only - the
+  workspace submitted LATE while the legacy scanner submitted drafts early.
+
+Both legs were fixed in the PR #72 remediation round as UNAMBIGUOUS consistency fixes
+(one deadline contract everywhere, exactly like `flow._effective_end` consumers):
+`_workspace_deadline` is early-close aware, the fence's stage row re-read carries
+`ended_at`/`grace_seconds`, both fence triggers and `accept_change` apply the grace
+window, and the fence scan's candidate query qualifies at the same due condition
+(`LEAST(ends_at, ended_at) + global adjustments + grace`). Pinned by
+`test_fence_deadline_contract_grace_window_and_early_close`.
+
+**The residual question for the owner (recorded, not silently decided): do per-user
+accommodations widen the workspace fence?** The documented rule (API_REFERENCE §12,
+`_workspace_deadline` docstring) says per-participant accommodations do not widen the
+SHARED workspace deadline - and the fence honors that (team-global close). But the same
+accommodated user sees `ends_at_effective` (personal deadline) on `/v1/levels` and
+`/v1/state`, the levels submit gate accepts their L3/L4 draft until their personal
+window closes, and the legacy scanner leaves them alone until then - while the fence
+closes their LEVEL at the team-global deadline and advances their pointer, so the
+personal L3/L4 window is dead in practice whenever the team's workspace is open.
+
+Competing options:
+
+1. **Keep the team-global fence close (current, documented).** Cheapest; the
+   accommodation promise for workspace levels is then over-displayed, and the honest
+   fix is display-side: show the team-global deadline for L3/L4 workspace stages.
+2. **Hold the fence while any member's personal window is open** (defer the close; the
+   workspace submission then lands at the last member's effective close). Honors the
+   accommodation for everyone but keeps the shared workspace editable past the team
+   deadline because ONE member has an extension - a fairness call on the shared surface.
+3. **Close the workspace at the team deadline but let members with open personal
+   windows submit their individual draft via the levels API afterwards** (split the
+   workspace close from the per-member level close). Most faithful to both promises;
+   the largest change (fence no longer advances every pointer unconditionally).
+
+Option 1 is the status quo recorded here; options 2 and 3 need owner sign-off before
+implementation. No option was silently chosen in this round.
+
+### D-8 (2026-12-04, PR #72 merge-audit round) - Auto-submit kill switch x stage publication barrier (R5-6, documented interaction)
+
+`stage_release_blockers` counts still-inside participants unconditionally
+(`jobs.py::pending_auto_submit`), and the release path fails closed on that count. With
+`flag_auto_submit_enabled` switched OFF mid-event (the operator kill switch), both
+deadline scanners stop, so still-inside participants never leave the count: results of
+that level stage become permanently unpublishable until the flag is re-enabled, and the
+release job dead-letters after its 5 attempts. This composition of two independently
+fail-closed mechanisms is now recorded here and in the deployment runbook's
+kill-switch note. Changing the barrier's behavior (excluding the count when the flag is
+off) is an owner decision; the documented recovery path is to re-enable the flag (or
+auto-submit manually) and publish once the count drains.

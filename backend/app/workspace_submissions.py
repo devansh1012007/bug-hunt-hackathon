@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json as jsonlib
 import logging
+from datetime import timedelta
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -244,7 +245,10 @@ def submit_workspace_level(
             flow.init_participant_flow(s, event_id, actor_id)
         stage_row = (
             s.execute(
-                text("SELECT id, status, ends_at FROM app.stages WHERE id = CAST(:s AS uuid) FOR UPDATE"),
+                text(
+                    "SELECT id, status, ends_at, ended_at, grace_seconds FROM app.stages "
+                    "WHERE id = CAST(:s AS uuid) FOR UPDATE"
+                ),
                 {"s": str(stage["id"])},
             )
             .mappings()
@@ -315,20 +319,41 @@ def submit_workspace_level(
             raise ApiError("WORKSPACE_NOT_OPEN", message="The workspace epoch advanced; the level was fenced.")
 
         # Deadline authority (finding: deadline live-read): the acceptance
-        # deadline is the LIVE stage row (ends_at + event-wide adjustments,
-        # identical semantics to _workspace_deadline) re-read under the stage
-        # lock; the frozen ws.deadline stays only as a display snapshot and as
-        # the fallback for a stage without a window.
-        effective_deadline = _workspace_deadline(s, {"id": str(stage_row["id"]), "ends_at": stage_row["ends_at"]})
+        # deadline is the LIVE stage row (ends_at — early-close tightened by
+        # ended_at — plus event-wide adjustments, identical semantics to
+        # _workspace_deadline) re-read under the stage lock; the frozen
+        # ws.deadline stays only as a display snapshot and as the fallback
+        # for a stage without a window.
+        effective_deadline = _workspace_deadline(
+            s,
+            {
+                "id": str(stage_row["id"]),
+                "ends_at": stage_row["ends_at"],
+                "ended_at": stage_row["ended_at"],
+            },
+        )
         if effective_deadline is None:
             effective_deadline = ws["deadline"]
+        # PR #72 fix (R5-3): ONE deadline contract across the acceptance paths.
+        # The fence now applies the stage's grace window on both triggers —
+        # exactly like levels.py submit (acceptance until eff_end + grace) and
+        # accept_change — so a manual workspace submit and a manual levels
+        # submit in the same grace instant no longer disagree (409 vs 202),
+        # and the auto fence fires only after the grace window has closed
+        # (manual grace-window submissions converge on the receipt the fence
+        # would otherwise have raced). Early close (ended_at) tightening the
+        # base matches the legacy scanner and the participant-facing gates.
+        grace_s = int(stage_row["grace_seconds"] or 0)
 
-        # Deadline auto-submit only fires at/after the deadline (§7.2).
-        if trigger == "auto" and effective_deadline is not None and now < effective_deadline:
+        # Deadline auto-submit only fires after the deadline + grace window
+        # (§7.2; the grace window belongs to the participant, not the fence).
+        if trigger == "auto" and effective_deadline is not None and now < effective_deadline + timedelta(
+            seconds=grace_s
+        ):
             raise ApiError("NOT_DUE", details={"deadline": effective_deadline.isoformat()})
 
         require_workspace_open(s, ws)
-        if effective_deadline is not None and now >= effective_deadline and trigger == "manual":
+        if effective_deadline is not None and now > effective_deadline + timedelta(seconds=grace_s) and trigger == "manual":
             raise ApiError("ROUND_ENDED")
 
         # --- fence advance + immutable shell -----------------------------------
@@ -714,8 +739,13 @@ def scan_and_submit_fenced() -> int:
                     "AND st.ordinal = w.level_no "
                     "WHERE w.status = 'open' AND e.status IN ('live', 'closed') AND ("
                     "(w.deadline IS NOT NULL AND w.deadline <= clock_timestamp()) OR "
-                    "(st.ends_at IS NOT NULL AND st.ends_at + make_interval(secs => ("
-                    "  SELECT COALESCE(SUM(ta.delta_seconds), 0) FROM app.time_adjustments ta "
+                    # PR #72 fix (R5-3): the LIVE arm qualifies at the early-close-tightened
+                    # base plus adjustments plus the grace window — exactly the due
+                    # condition the fence's NOT_DUE gate applies (LEAST ignores a NULL
+                    # ended_at) — so a candidate is never selected into a NOT_DUE
+                    # error loop while its grace window is still open.
+                    "(LEAST(st.ends_at, st.ended_at) + make_interval(secs => ("
+                    "  SELECT COALESCE(SUM(ta.delta_seconds), 0) + st.grace_seconds FROM app.time_adjustments ta "
                     "  WHERE ta.stage_id = st.id AND ta.user_id IS NULL)) <= clock_timestamp())) "
                     "AND NOT EXISTS ("
                     "  SELECT 1 FROM app.submissions sub WHERE sub.workspace_id = w.workspace_id)"

@@ -254,7 +254,7 @@ def level_stage(session: Session, event_id: str, level_no: int) -> dict | None:
     row = (
         session.execute(
             text(
-                "SELECT id, name, kind, ordinal, status, starts_at, ends_at, grace_seconds, config "
+                "SELECT id, name, kind, ordinal, status, starts_at, ends_at, ended_at, grace_seconds, config "
                 "FROM app.stages WHERE event_id = CAST(:e AS uuid) AND kind = 'level' AND ordinal = :n"
             ),
             {"e": event_id, "n": int(level_no)},
