@@ -289,6 +289,7 @@ export default function AdminAccounts() {
           title={`Reset password for ${resetFor.email}`}
           danger
           confirmLabel="Apply reset"
+          confirmDisabled={resetPasswordValue.length < 12 || busy}
           message="Set a new password now. All of the account's sessions and refresh tokens are revoked immediately."
           onCancel={() => setResetFor(null)}
           onConfirm={() => void resetPassword()}
@@ -305,6 +306,9 @@ export default function AdminAccounts() {
               value={resetPasswordValue}
               onChange={(e) => setResetPasswordValue(e.target.value)}
             />
+            {resetPasswordValue.length > 0 && resetPasswordValue.length < 12 && (
+              <p className="muted small" style={{ margin: 0 }}>Enter at least 12 characters to apply the reset.</p>
+            )}
           </div>
         </ConfirmDialog>
       )}

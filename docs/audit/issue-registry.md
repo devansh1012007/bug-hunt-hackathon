@@ -29,16 +29,16 @@ AUD-013 single `jwt_secret` keys all five token/hash families with no re-key pat
 
 ## P3 — minor
 
-AUD-031 dead exports (`fetchRepoTree` at `api-levels.ts:333` has no callers; `PreFlightCheck` default export unused); AUD-032 stale "migration 0016" comments (`workspace_submissions.py:26`, `seed.py:420` — no 0016 exists, it was renumbered 0011); AUD-033 `scripts/load_test.py:11` docstring claims it appends to `docs/LOAD_TEST_REPORT.md` but the script never writes it (re-verified); AUD-034 `scripts/run_dev.sh:43` health-check exit status comes from `head`; AUD-035 README says `npm install` where CI pins `npm ci` (`README.md:62`); AUD-037 Results/Leaderboard empty-state copy still points participants at a "Lobby" that no longer exists; AUD-041 (adopted; F-H-04/06/F-J-12) event flag plaintexts (dev seed flag + sidequest plaintexts) are committed — regenerate all flags at packaging time and keep real event flags out of the repo.
+AUD-041 (adopted; F-H-04/06/F-J-12) event flag plaintexts (dev seed flag + sidequest plaintexts) are committed — regenerate all flags at packaging time and keep real event flags out of the repo.
 
 ## Closed this round (removed from the open lists; landing evidence)
 
 | ID | Closure evidence |
 | --- | --- |
-| AUD-001 | Fake reset twin replaced by the real `/v1/auth/password/reset` (page now API-backed) plus admin-issued reset `POST /admin/users/{id}/password-reset` (`admin.py:1331`) |
+| AUD-001 | Fake self-service reset twin removed, not replaced: no `/v1/auth/password/reset` route exists (the backend tests pin 404 for both `/v1/auth/password/reset-request` and `/v1/auth/password/reset`, `test_auth.py:77-78` and `test_auth_http_lifecycle.py:693-706`), and the reset page and route were deleted (`App.tsx` registers no `/admin/admins/reset`; `tests/render/admin_reset_removal.test.mjs` pins the old page route to the 404 fallback and the login page to no reset link). The real operation is the admin-issued `POST /v1/admin/users/{user_id}/password-reset` (`routers/admin.py:1409`): step-up-protected, tenant-scoped, sets the new password hash, bumps `token_version`, and revokes the target account's sessions and refresh tokens |
 | AUD-002 | Level evaluator now creates award claims with exactly-once UNIQUE (`evaluator_level.py`) and `apply_review_outcome` pays every claimed unit — accepted L3/L4 artifacts score |
 | AUD-005 | `duplicate` is now a terminal mapped state on both reviewer and evaluator paths (REM-012 mapping, REM-007 branch in `evaluator.py`) |
-| AUD-010 | `scripts/four_level_journey.py` + extended `scripts/e2e_journey.py` wired into CI ("Backend e2e journey (46 checks)" green; PR #82 merged as `f7129e0`) |
+| AUD-010 | `scripts/four_level_journey.py` + extended `scripts/e2e_journey.py` wired into CI ("Backend e2e journey (46 checks)" green; PR #82 merged as `f7129e0`; the combined journey now executes 96 checks — 46 v1-loop plus 50 four-level — and the CI job display name keeps the historical "46" string verbatim because it is the branch-protection required check) |
 | AUD-011 | `_is_dev_reset_target()` guard refuses destructive reset on non-dev databases (`seed.py:384`, commit `9988ba3`) |
 | AUD-012 | Access token no longer persisted: tokenless `BroadcastChannel` signal + HttpOnly cookie refresh (`api.ts:92-98`) |
 | AUD-014 | Refresh rate limit + row lock + reuse-revocation audit row (F-A-12; `auth.py:305,348`) |
@@ -55,6 +55,12 @@ AUD-031 dead exports (`fetchRepoTree` at `api-levels.ts:333` has no callers; `Pr
 | AUD-029 | Missed-level recovery endpoint landed (F-B-02; DEC-7 approved) |
 | AUD-030 | Frontend UX batch: session-restore retry, distinct conflict-dialog states, `team-points` key fix, submit flush check (commits `7b625d4`, `0b3ff25`, `526599a`) |
 | AUD-036 | Deadline-writable drafts and armed-stage submissions closed (F-B-09/F-C-03) |
+| AUD-031 | closed 2026-12-04 on branch fix/db-4-scope-and-minor-bugs (commit `0c4238a`): dead frontend exports removed — `fetchRepoTree`/`RepoTreeResponse` from `api-levels.ts` and the unused default `PreFlightCheck` wrapper |
+| AUD-032 | closed 2026-12-04 on branch fix/db-4-scope-and-minor-bugs (commit `cf1ce07`): stale "migration 0016" comments corrected to the renumbered v3.6 files (0017 in `seed.py`, 0018 in `workspace_submissions.py`) |
+| AUD-033 | closed 2026-12-04 on branch fix/db-4-scope-and-minor-bugs (commit `cf1ce07`): `scripts/load_test.py` docstring corrected to stdout-only truth (the operator pastes the output into `docs/LOAD_TEST_REPORT.md` manually) |
+| AUD-034 | closed 2026-12-04 on branch fix/db-4-scope-and-minor-bugs (commit `cf1ce07`): `scripts/run_dev.sh` health check replaced by a bounded `curl -fsS` retry (~30 attempts x 1 s) that exits 1 on timeout — the old `curl | head` pipeline no longer masks the exit status behind `head` |
+| AUD-035 | closed 2026-12-04 on branch fix/db-4-scope-and-minor-bugs (commit `cf1ce07`): README quick-start and Marina run instructions use `npm ci`, matching CI's lockfile install |
+| AUD-037 | closed 2026-12-04 on branch fix/db-4-scope-and-minor-bugs (commit `0c4238a`): Results/Leaderboard empty-state copy no longer points participants at the retired "Lobby" (dashboard wording) |
 
 External-audit claims closed without adoption (verified fixed/moot/refuted at HEAD, 2026-12-02): round-1 audit Bugs 2, 3, 5, 6, 7, 8, 9, 10 and both review findings (fixed — several were this round's AUD-012/018/023/024/025/028); the sha-f96eb5ca sweep's 25 fixed / 10 moot (old planted-defect challenge app) / 1 false positive (F-I-02) / 2 documented-intended; marina-wave1 M1..M35, fully adjudicated 2026-11-29 (26 fixed, 3 partial-fixed, 6 refuted/intentional; fixes live in `challenge-app/`, `npm test` 63/63); the F-A-06 unkeyed-SHA-256 chain remainder (new audit rows now use the keyed HMAC chain, `audit.py:70`); F-D-01 process supervision (container + systemd artifacts in commit `43125f`); F-D-06's reset guard (see AUD-011).
 

@@ -92,7 +92,7 @@ test('Submissions renders the empty state when the history is empty', async () =
       routerPath: '/submissions',
     })
     assert.ok(html.includes('No submissions yet'), 'empty state heading must render')
-    assert.ok(html.includes('Open workspace'), 'empty state links to the workspace')
+    assert.ok(html.includes('Open workspace'), 'empty state CTA names its destination (/app/workspace), matching the Dashboard wording (F-G-17 + PR #72 R4-4)')
     assert.ok(hasText(html, '0 total'))
   } finally {
     unmockFetch()

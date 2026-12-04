@@ -755,7 +755,7 @@ def main(
                 "app.advisory_budget, app.advisory_provider_registry, "
                 "app.execution_worker_capabilities, app.toolchain_profiles CASCADE",
                 # v3.6 workspace tables reference teams/events/submissions and
-                # must clear before them (migration 0015/0016). TRUNCATE, not
+                # must clear before them (migration 0017). TRUNCATE, not
                 # DELETE: workspace_receipts/workspace_revisions are append-only
                 # (row-level triggers reject DELETE), and a seed reset is a
                 # wholesale re-provision, not an event-time mutation. The
@@ -798,6 +798,13 @@ def main(
         # gt_author session (its actual write set). A crash mid-reset leaves a
         # partially cleared dev database; recovery is simply running --reset
         # again.
+        # DB-4 (migration 0030, constraint hardening): gt.gt_revisions carries
+        # an ON DELETE RESTRICT FK to app.challenge_versions, so the gt rows
+        # MUST clear before the app rows they reference — which this order
+        # guarantees, because the privileged gt DELETEs commit in the first
+        # transaction while app.challenge_versions is deleted in the second.
+        # Deleting gt first is also safe in the other direction: no app table
+        # carries an FK into gt.*.
         with app_session() as s:
             for stmt in (
                 "DELETE FROM app.execution_workers",
