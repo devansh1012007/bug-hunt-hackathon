@@ -178,13 +178,15 @@ test('login sends the tenant slug only when non-blank, trimmed (PR #72 tenant lo
     // blank/whitespace organization: the key is OMITTED - the request body is
     // byte-identical to the pre-tenant login (the DEPLOYMENT_RUNBOOK claim).
     await captured.login('p1.team1@example.com', 'Dev-only!Passw0rd!', '   ')
-    let sent = JSON.parse(calls[0].body)
+    // path-filtered, not index-based: the login under test is the /v1/auth/login
+    // call itself, wherever the provider's boot requests land in `calls`.
+    let sent = JSON.parse(calls.filter((c) => c.path === '/v1/auth/login')[0].body)
     assert.deepEqual(Object.keys(sent).sort(), ['email', 'password'], 'a blank organization must not send a tenant key')
     assert.equal(sent.email, 'p1.team1@example.com')
 
     // a filled organization is sent TRIMMED, alongside the credentials.
     await captured.login('p1.team1@example.com', 'Dev-only!Passw0rd!', '  sdc-vitb  ')
-    sent = JSON.parse(calls[2].body)
+    sent = JSON.parse(calls.filter((c) => c.path === '/v1/auth/login')[1].body)
     assert.deepEqual(
       Object.keys(sent).sort(),
       ['email', 'password', 'tenant'],

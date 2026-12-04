@@ -1,7 +1,7 @@
 # REVIEW W5 ITER2 R1 - fresh-context review of Wave 5, iteration 2 (fold verification + new-issue hunt)
 
 **Reviewer:** R1, iteration 2, independent fresh context. **Method:** every load-bearing claim
-reproduced live on the real cluster (`127.0.0.1:5434`, PG 17, `pgadmin` trust, binaries
+reproduced live on the real cluster (`127.0.0.1:5434`, PG 16.2 (the pg17-named directory carries the 16.2 binaries — STATUS.md:16 records the delta; CI's postgres:17 remains the cross-version executor of record), `pgadmin` trust, binaries
 `/home/z/my-project/tools/pg17/bin`). Own findings were completed BEFORE the iteration-1 reviews
 (`REVIEW_W5_ITER1_R1.md`, `REVIEW_W5_ITER1_R2.md`) were read; the concurrent iteration-2 R2 report
 was NOT read (independence). **Scope:** head `9d9a6d0` on `fix/db-4-event-scoped-state-integrity`

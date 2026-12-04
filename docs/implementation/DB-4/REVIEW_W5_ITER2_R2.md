@@ -6,7 +6,7 @@
 - Scope (task brief): the amended fold commit (brief named `dacbdb3`; see Observation A), the final
   key-gate code, the WAVE_LOG Wave-5 honest-claims pass, git hygiene, and the closeable answer.
 - Method: verify, don't trust - every load-bearing number was re-derived from git and **reproduced
-  live** on real PostgreSQL (127.0.0.1:5434, PG 17 binaries, `pgadmin` trust). No claim was accepted
+  live** on real PostgreSQL (127.0.0.1:5434, PG 16.2 binaries — the pg17-named directory carries 16.2, see STATUS.md:16 — `pgadmin` trust). No claim was accepted
   on the strength of the log alone where it could be re-run.
 
 ## Verdict: SATISFIED - 0 blocker / 0 major / 2 minor (+3 observations)

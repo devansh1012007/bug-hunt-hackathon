@@ -110,7 +110,7 @@ export default function AdminAccounts() {
   }
 
   async function resetPassword() {
-    if (!resetFor || resetPasswordValue.length < 12) return
+    if (!isAdmin || !elevated || !resetFor || resetPasswordValue.length < 12) return
     setBusy(true)
     clearMessages()
     try {
@@ -289,7 +289,7 @@ export default function AdminAccounts() {
           title={`Reset password for ${resetFor.email}`}
           danger
           confirmLabel="Apply reset"
-          confirmDisabled={resetPasswordValue.length < 12 || busy}
+          confirmDisabled={!elevated || resetPasswordValue.length < 12 || busy}
           message="Set a new password now. All of the account's sessions and refresh tokens are revoked immediately."
           onCancel={() => setResetFor(null)}
           onConfirm={() => void resetPassword()}
