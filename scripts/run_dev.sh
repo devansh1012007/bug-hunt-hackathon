@@ -286,6 +286,7 @@ WORKER_PID=$(launch_bg "$REPO_ROOT/logs/worker.log" \
   VERIFICATION_SECRET="${VERIFICATION_SECRET:-dev-verification-secret-not-for-production-0123456789abcdef}" \
   "$PYTHON" evaluator_worker.py)
 
+
 # --- readiness verification (finding 6) ------------------------------------------
 # Readiness, not liveness: /readyz proves migrations are applied and the
 # app.jobs / feature_flags tables exist (REM-056), so a booting API that has
