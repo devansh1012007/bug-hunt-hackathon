@@ -250,9 +250,7 @@ def test_admin_only_participant_registration_move_remove_and_password_reset(clie
     assert removed_membership_login.json()["error"]["code"] == "AUTH_INVALID_CREDENTIALS"
 
 
-def test_participant_email_registered_in_other_tenant_creates_fresh_local_account(
-    client, staff_identity_app_session
-):
+def test_participant_email_registered_in_other_tenant_creates_fresh_local_account(client, staff_identity_app_session):
     # staff_identity_app_session: the participant-create route writes
     # app.users (INSERT), which is admin_api's surface in production (PR #71
     # review finding 2) — the shared pytest engine runs as the narrowed
