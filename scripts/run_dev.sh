@@ -306,7 +306,7 @@ wait_for_readyz() {
   local deadline=$((SECONDS + READY_TIMEOUT_S))
   local confirmed=0
   while [ "$SECONDS" -lt "$deadline" ]; do
-    if curl --fail --silent --show-error --max-time 2 "$url" > /dev/null 2>&1 \
+    if curl --fail --silent --max-time 2 "$url" > /dev/null 2>&1 \
        && kill -0 "$pid" 2>/dev/null; then
       confirmed=$((confirmed + 1))
       if [ "$confirmed" -ge 2 ]; then

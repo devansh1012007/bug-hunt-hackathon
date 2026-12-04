@@ -139,10 +139,10 @@ SELECT schemaname, indexname, indexdef FROM pg_indexes
 -- expect: ix_app_review_items_active_queue on app.review_items
 --         (priority, created_at, id) WHERE status IN ('open','claimed')
 --         and gt.ix_gt_gt_revisions_challenge_version_id DROPPED (subsumed by the unique).
---         on app.users (0030/0031): UNIQUE ix_app_users_tenant_email
+--         on app.users (0031/0032): UNIQUE ix_app_users_tenant_email
 --         (tenant_id, lower(email)) plus the plain ix_app_users_lower_email
 --         (lower(email)) serving the tenant-less login probe; the global
---         ix_app_users_email DROPPED by 0030.
+--         ix_app_users_email DROPPED by 0031.
 -- review queue EXPLAIN evidence per PLAN.md §5 EXPLAIN matrix (default / explicit-status /
 -- claimed_by / admin-count shapes) recorded in WAVE_LOG when run.
 ```
