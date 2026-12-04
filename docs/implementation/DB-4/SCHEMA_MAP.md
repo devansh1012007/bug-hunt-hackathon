@@ -16,7 +16,7 @@ app.events (id, tenant_id FK, ...)            ──┘
         ├─ app.participant_pointers   (event_id NOT NULL, user_id, level_no, node, ...)
         ├─ app.participant_progress   (event_id NOT NULL, user_id, level_no, status, submitted_at, ...)
         ├─ app.level_drafts          (event_id NOT NULL, author_id, level_no, payload, version, ...)
-        └─ app.level_submissions / review_items / score ledger / artifacts ...
+        └─ app.submissions / review_items / score ledger / artifacts ...
 gt.gt_revisions (challenge_version_id, revision_no, ...)      ── ground-truth history
 execution_workers / execution_jobs / execution_leases / execution_results  ── 0019 plane
 ```
