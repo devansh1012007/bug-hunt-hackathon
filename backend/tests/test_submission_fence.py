@@ -610,19 +610,16 @@ def test_fence_closes_a_cold_member_whose_rows_were_preseeded_outside_the_transa
     auto_submitted by the fence), and pins the pre-seed's call ordering.
     """
     import ast as _ast
+
     from app.db import app_session
     from sqlalchemy import text
 
-    pc, data = _fenced_workspace(client)
+    _pc, data = _fenced_workspace(client)
 
     # a cold member: in the team, with a user row, with NO participant rows
     # (the admin add-member shape - admin.py inserts only team_members)
     with app_session() as s:
-        lead = (
-            s.execute(
-                text("SELECT id FROM app.users WHERE email = :e"), {"e": "p1.team1@example.com"}
-            ).scalar_one()
-        )
+        lead = s.execute(text("SELECT id FROM app.users WHERE email = :e"), {"e": "p1.team1@example.com"}).scalar_one()
         cold = str(__import__("uuid").uuid4())
         s.execute(
             text(
@@ -654,17 +651,12 @@ def test_fence_closes_a_cold_member_whose_rows_were_preseeded_outside_the_transa
 
     with app_session() as s:
         rows = s.execute(
-            text(
-                "SELECT count(*) FROM app.participant_pointers WHERE user_id = CAST(:u AS uuid)"
-            ),
+            text("SELECT count(*) FROM app.participant_pointers WHERE user_id = CAST(:u AS uuid)"),
             {"u": cold},
         ).scalar_one()
         assert rows == 1, "the cold member's flow rows were seeded by the fence path"
         status = s.execute(
-            text(
-                "SELECT status FROM app.participant_progress "
-                "WHERE user_id = CAST(:u AS uuid) AND level_no = 3"
-            ),
+            text("SELECT status FROM app.participant_progress WHERE user_id = CAST(:u AS uuid) AND level_no = 3"),
             {"u": cold},
         ).scalar_one()
         assert status == "auto_submitted", "the cold member's L3 was closed by the fence"
@@ -675,21 +667,22 @@ def test_fence_closes_a_cold_member_whose_rows_were_preseeded_outside_the_transa
     # inside submit_workspace_level's own body (the manual pre-stage init is
     # the allowed one; the belt-and-braces fallback lives in _close_team_level
     # and never INSERTs once the pre-seed ran).
-    src = open("app/workspace_submissions.py").read()
+    with open("app/workspace_submissions.py") as fh:
+        src = fh.read()
     tree = _ast.parse(src)
     fn = next(n for n in _ast.walk(tree) if isinstance(n, _ast.FunctionDef) and n.name == "submit_workspace_level")
     preseed_line = tx_open_line = stage_line = -1
     for node in _ast.walk(fn):
-        if isinstance(node, _ast.Call) and isinstance(node.func, _ast.Name) and node.func.id == "_preseed_team_flow_rows":
+        if (
+            isinstance(node, _ast.Call)
+            and isinstance(node.func, _ast.Name)
+            and node.func.id == "_preseed_team_flow_rows"
+        ):
             preseed_line = node.lineno
         if isinstance(node, _ast.With):
             for item in node.items:
                 ctx = item.context_expr
-                if (
-                    isinstance(ctx, _ast.Call)
-                    and isinstance(ctx.func, _ast.Name)
-                    and ctx.func.id == "app_session"
-                ):
+                if isinstance(ctx, _ast.Call) and isinstance(ctx.func, _ast.Name) and ctx.func.id == "app_session":
                     tx_open_line = node.lineno
         if (
             isinstance(node, _ast.Constant)
@@ -701,7 +694,11 @@ def test_fence_closes_a_cold_member_whose_rows_were_preseeded_outside_the_transa
     assert preseed_line > 0 and tx_open_line > 0 and stage_line > 0, "the fence transaction shape changed"
     assert preseed_line < tx_open_line, "the pre-seed must run before the fence transaction opens (R8-1)"
     for node in _ast.walk(fn):
-        if isinstance(node, _ast.Call) and isinstance(node.func, _ast.Attribute) and node.func.attr == "init_participant_flow":
+        if (
+            isinstance(node, _ast.Call)
+            and isinstance(node.func, _ast.Attribute)
+            and node.func.attr == "init_participant_flow"
+        ):
             assert node.lineno < stage_line, (
                 f"flow init at line {node.lineno} runs after the stage lock "
                 "inside submit_workspace_level - an INSERT under the stage lock re-creates "
