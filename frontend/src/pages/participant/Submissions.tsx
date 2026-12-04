@@ -41,7 +41,7 @@ export default function Submissions() {
         <EmptyState
           title="No submissions yet"
           note="File your first bug report from the workspace. Receipts and statuses appear here immediately after the server acknowledges them."
-          action={<Link to="/app/workspace" className="btn btn-sm">Continue</Link>}
+          action={<Link to="/app/workspace" className="btn btn-sm">Open workspace</Link>}
         />
       )}
 

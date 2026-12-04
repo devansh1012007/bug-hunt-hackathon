@@ -82,7 +82,7 @@ export default function Login() {
                 placeholder="Your account password"
               />
             </Field>
-            <Field label="Organization" htmlFor="login-organization" hint="Optional; only if your event organizer gave you one.">
+            <Field label="Organization" htmlFor="login-organization" hint="Optional. Fill it in if your email is registered with more than one organization.">
               <input
                 id="login-organization"
                 className="input mono"
