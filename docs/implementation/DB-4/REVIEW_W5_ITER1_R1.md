@@ -9,7 +9,7 @@ commit `68988fd`, treated as read-only evidence).
 **Method (verify, don't trust):** full read of the gated test file, his
 `0025_event_scoped_flow_uniqueness.sql`, `scripts/migrate.sh` ordering semantics, `conftest.py`
 env plumbing, PLAN.md §3 Wave 5 / F7 rules / §7 test 2b; `git diff`/`ls-tree` on both branches.
-Live PostgreSQL (local cluster 127.0.0.1:5434, PG 17, `pgadmin` trust, binaries
+Live PostgreSQL (local cluster 127.0.0.1:5434, PG 16.2 (the pg17-named directory carries 16.2 binaries; STATUS.md:16 records the delta), `pgadmin` trust, binaries
 `/home/z/my-project/tools/pg17/bin`):
 
 - **PR-branch DB `bughunt_test` (26-chain, 0 `ux_` keys - read-verified before and after):**
