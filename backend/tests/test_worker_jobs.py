@@ -340,6 +340,7 @@ def test_complete_requires_the_lease_and_ignores_a_stale_holder(seeded_db, froze
     assert done["lease_owner"] is None
     assert done["updated_at"] == frozen_job_clock
 
+
 def test_fail_requires_the_lease_and_ignores_a_stale_holder(seeded_db, frozen_job_clock):
     """PR #72 fix (R5-5): only the worker holding the lease may fail a job.
 
@@ -392,7 +393,9 @@ def test_fail_requires_the_lease_and_ignores_a_stale_holder(seeded_db, frozen_jo
     # ... and the dead-letter leg at max attempts, also ownership-gated
     with app_session() as session:
         session.execute(
-            text("UPDATE app.jobs SET lease_owner = :other, status = 'running', attempts = 3 WHERE id = CAST(:id AS uuid)"),
+            text(
+                "UPDATE app.jobs SET lease_owner = :other, status = 'running', attempts = 3 WHERE id = CAST(:id AS uuid)"
+            ),
             {"id": job_id, "other": "other-host:999"},
         )
         jobs.fail(session, job_id, "stale-holder final error")

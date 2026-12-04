@@ -564,16 +564,14 @@ def test_fence_deadline_contract_grace_window_and_early_close(client):
 
     # Phase A: grace window
     pc, data = _fenced_workspace(client)
-    db_exec(
-        "UPDATE app.stages SET ends_at = now() - interval '1 second' WHERE kind = 'level' AND ordinal = 3"
-    )
+    db_exec("UPDATE app.stages SET ends_at = now() - interval '1 second' WHERE kind = 'level' AND ordinal = 3")
     assert scan_and_submit_fenced() == 0, "the fence must not fire while the grace window is open"
     manual = _submit(pc, data["workspace_id"], "grace-window-manual-key-0001")
     assert manual.status_code == 202, manual.text
     assert manual.json()["replay"] is False
 
     # Phase B: early close on the second team's stage
-    pc2, data2 = _fenced_workspace(client, emails=__import__("flow_helpers").TEAM2)
+    _pc2, data2 = _fenced_workspace(client, emails=__import__("flow_helpers").TEAM2)
     db_exec(
         "UPDATE app.stages SET status = 'ended', ended_at = now() - interval '1 minute', "
         "ends_at = now() + interval '30 minutes' WHERE kind = 'level' AND ordinal = 3"

@@ -756,9 +756,7 @@ def test_deadline_auto_scan_fences_the_non_live_events_workspace(world):
     with app_session() as s:
         ws = (
             s.execute(
-                text(
-                    "SELECT status, write_epoch FROM app.workspace_state WHERE workspace_id = CAST(:w AS uuid)"
-                ),
+                text("SELECT status, write_epoch FROM app.workspace_state WHERE workspace_id = CAST(:w AS uuid)"),
                 {"w": workspace_id},
             )
             .mappings()

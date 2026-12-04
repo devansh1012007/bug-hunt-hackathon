@@ -1021,9 +1021,7 @@ def test_submit_paths_lock_stage_before_pointer():
     def _func_def(module_path: str, func_name: str):
         src = _pl.Path(module_path).read_text(encoding="utf-8")
         tree = _ast.parse(src)
-        return next(
-            n for n in _ast.walk(tree) if isinstance(n, _ast.FunctionDef) and n.name == func_name
-        )
+        return next(n for n in _ast.walk(tree) if isinstance(n, _ast.FunctionDef) and n.name == func_name)
 
     ws_mod = "app/workspace_submissions.py"
     fence = _func_def(ws_mod, "submit_workspace_level")

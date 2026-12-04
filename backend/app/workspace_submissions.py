@@ -74,9 +74,7 @@ def _team_lead(session: Session, team_id: str) -> str:
     return str(row[0])
 
 
-def _member_context(
-    session: Session, actor_id: str, tenant_id: str | None, event_id: str | None = None
-) -> dict:
+def _member_context(session: Session, actor_id: str, tenant_id: str | None, event_id: str | None = None) -> dict:
     # DECISIONS.md D-2: deterministic interim pending owner Q3; upgrade path = explicit active-event selection contract.
     # PR #72 fix (R2-2): the deadline auto-scan knows the workspace's event and
     # passes it here so a lead with a second membership in another event of
@@ -347,13 +345,19 @@ def submit_workspace_level(
 
         # Deadline auto-submit only fires after the deadline + grace window
         # (§7.2; the grace window belongs to the participant, not the fence).
-        if trigger == "auto" and effective_deadline is not None and now < effective_deadline + timedelta(
-            seconds=grace_s
+        if (
+            trigger == "auto"
+            and effective_deadline is not None
+            and now < effective_deadline + timedelta(seconds=grace_s)
         ):
             raise ApiError("NOT_DUE", details={"deadline": effective_deadline.isoformat()})
 
         require_workspace_open(s, ws)
-        if effective_deadline is not None and now > effective_deadline + timedelta(seconds=grace_s) and trigger == "manual":
+        if (
+            effective_deadline is not None
+            and now > effective_deadline + timedelta(seconds=grace_s)
+            and trigger == "manual"
+        ):
             raise ApiError("ROUND_ENDED")
 
         # --- fence advance + immutable shell -----------------------------------

@@ -463,6 +463,7 @@ def test_scan_picks_up_released_but_unpublished_stage(auto_case):
     assert submissions == 1
     assert progress == "auto_submitted"
 
+
 def test_admin_triggered_auto_submit_job_honors_leader_discipline(seeded_db):
     """PR #72 fix (R5-4): the auto_submit_levels job handler (claimed by
     whichever worker drains the queue after POST /v1/admin/jobs/auto-submit)
