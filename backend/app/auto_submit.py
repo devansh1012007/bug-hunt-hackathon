@@ -17,6 +17,7 @@ participants. Once the publication marker commits, the scan is a no-op.
 
 from __future__ import annotations
 
+import contextlib
 import json as jsonlib
 import logging
 from datetime import timedelta
@@ -441,6 +442,66 @@ def scan_and_submit() -> int:
     return count
 
 
+# REM-021 leader state for the ADMIN-TRIGGERED scan. The scheduler lock is
+# acquired/released by worker.py on its dedicated connection; this module
+# cannot import worker (worker imports this module), so the flag lives here
+# and worker.py keeps it truthful via set_leader_lock_state().
+_this_process_holds_leader_lock = False
+
+
+def set_leader_lock_state(held: bool) -> None:
+    """worker.py calls this when its dedicated connection acquires or loses
+    the scheduler advisory lock (REM-021)."""
+    global _this_process_holds_leader_lock
+    _this_process_holds_leader_lock = held
+
+
 @handler("auto_submit_levels")
 def auto_submit_levels(payload: dict) -> None:
-    scan_and_submit()
+    """REM-021 singleton discipline for the admin-triggered scan.
+
+    The deadline scan MUST run under the scheduler leader's advisory lock:
+    the leader cycle acquires it on a dedicated connection, but a queued job
+    is claimed by WHICHEVER worker is draining, including a non-leader (the
+    POST /v1/admin/jobs/auto-submit trigger). Three cases, one contract —
+    never two concurrent scans:
+
+    1. this process holds the leader lock: run the scan directly. The worker
+       loop is single-threaded, so the handler never overlaps this process's
+       own leader-cycle scan, and this process IS the singleton scanner by
+       definition.
+    2. another live leader holds the lock: skip with a log line. The
+       leader's next cycle — at most one scan interval away — is the
+       executor of record.
+    3. no one holds the lock (leadership lost or not yet acquired): acquire
+       the same key on a dedicated AUTOCOMMIT connection for exactly one
+       scan, then release, mirroring worker.py's dedicated-connection
+       discipline (a pooled session-scoped lock can strand silently).
+    """
+    if _this_process_holds_leader_lock:
+        scan_and_submit()
+        return
+    from . import db  # module attribute at call time (REM-002 Wave 3)
+
+    conn = db.app_engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+    try:
+        acquired = conn.execute(
+            text("SELECT pg_try_advisory_lock(:k) AS acquired"),
+            {"k": AUTO_SUBMIT_LEADER_LOCK_KEY},
+        ).scalar()
+    except BaseException:
+        # REM-002 review L-9: a failure between connect() and the lock query
+        # must not leak the connection; close it deterministically.
+        conn.close()
+        raise
+    if not acquired:
+        conn.close()
+        log.info("admin-triggered auto-submit scan skipped: the scheduler leader holds the scan lock")
+        return
+    try:
+        scan_and_submit()
+    finally:
+        with contextlib.suppress(Exception):
+            conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": AUTO_SUBMIT_LEADER_LOCK_KEY})
+        with contextlib.suppress(Exception):
+            conn.close()

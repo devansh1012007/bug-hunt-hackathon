@@ -136,6 +136,11 @@ def _try_acquire_leader_lock() -> bool:
         conn.close()
         return False
     _leader_lock_conn = conn
+    # PR #72 fix (R5-4): keep auto_submit's leader-state flag truthful so the
+    # admin-triggered auto_submit_levels job handler can honor the singleton
+    # scan contract (this module cannot be imported from app.auto_submit —
+    # it would be circular).
+    auto_submit.set_leader_lock_state(True)
     log.info(
         "acquired scheduler leader lock (key %d): this worker runs the auto-submit scan", AUTO_SUBMIT_LEADER_LOCK_KEY
     )
@@ -155,6 +160,9 @@ def _release_leader_lock() -> None:
         with contextlib.suppress(Exception):
             _leader_lock_conn.close()
         _leader_lock_conn = None
+        # PR #72 fix (R5-4): the flag must track reality on every release
+        # path (graceful shutdown, dead-connection probe, re-acquire).
+        auto_submit.set_leader_lock_state(False)
         log.info("released scheduler leader lock (key %d)", AUTO_SUBMIT_LEADER_LOCK_KEY)
 
 
