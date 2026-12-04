@@ -64,14 +64,20 @@ origin/main advances:   0026_level_artifact_scoring.sql + 0027_submission_ticket
                         (double-books 0026 and consumes the 0027 slot)
 Devansh DB-4 adds:      0029_db4_constraint_hardening.sql                       (authored 0026, moved to 0027 by D-3, renumbered to 0029 pre-merge - audit F-003)
 Devansh DB-4 adds:      0030_db4_tenant_scoped_email.sql                       (authored 0028, renumbered with the pair)
-Devansh DB-4 adds:      0031_users_login_email_probe_index.sql                 (audit F-027 closure, 2026-12-04; index-only, no slot history)
+Devansh DB-4 adds:      0031_users_login_email_probe_index.sql                 (authored slot; audit F-027 closure, 2026-12-04; index-only, no slot history)
+PR #72 merge (final):   0029_level_ticket_results.sql                            (main's rename chain endpoint consumed the 0029 slot)
+Devansh DB-4 (final):   0030_db4_constraint_hardening.sql                       (fourth slot: 0026 -> 0027 -> 0029 -> 0030)
+                        0031_db4_tenant_scoped_email.sql                       (0028 -> 0031)
+                        0032_users_login_email_probe_index.sql                 (0031 -> 0032)
 ```
 
-- `0029` objects are DDL-disjoint from the 0025/0026 objects (its one grant-level touch on the
-  `app.level_ticket_results` table created by `0026_level_ticket_results.sql` is the F-D-06/07
-  drift remediation, DECISIONS D-5). The lexicographic glob order is now LOAD-BEARING: 0029 must
-  sort after 0026_level_ticket (the REVOKE needs the table; it also must sort after main's
-  0027_submission_ticket_result_bounds for slot sanity, which 0029 trivially does) - which is
+
+- `0030_db4_constraint_hardening` objects are DDL-disjoint from the 0025/0029 objects (its one
+  grant-level touch on the `app.level_ticket_results` table created by
+  `0029_level_ticket_results.sql` on the merged tree is the F-D-06/07 drift remediation,
+  DECISIONS D-5). The lexicographic glob order is now LOAD-BEARING: 0030 must
+  sort after the table-creating file (the REVOKE needs the table; it also sorts after main's
+  0027_submission_ticket_result_bounds for slot sanity, which 0030 trivially does) - which is
   exactly why the draft's original `0026_` name had to move to `0027` once main's rename took the
   0026 slot (at `0026_db4…` vs `0026_level_ticket…` the glob put the REVOKE first and CI failed
   closed, WAVE_LOG second-merge addendum), and why the pair moved again to 0029/0030 once main

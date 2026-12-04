@@ -31,7 +31,7 @@
   owner Q1/Q2 (the gate held through Wave 6: packet complete in AUTH_EMAIL_BRIEF.md +
   DECISIONS.md, zero activation-adjacent leakage, 4 reviewer passes), ACTIVATED
   2026-12-04 under the owner's written directive "fix everything in DB-4 scope - proceed
-  with the recorded recommended defaults": migration `0030_db4_tenant_scoped_email.sql`
+  with the recorded recommended defaults": migration `0031_db4_tenant_scoped_email.sql`
   (tenant-scoped `(tenant_id, lower(email))` unique replacing the global email unique +
   Q6 `challenge_commands.created_by` FK, both fail-closed preflighted) plus the additive
   server-resolved `LoginIn.tenant` login per AUTH_EMAIL_BRIEF.md §5 - DECISIONS D-6.
@@ -100,13 +100,23 @@ sorts after the file that creates `app.level_ticket_results`). Current chain tai
 2026-12-04; post-merge the tree also carries main's `0026_level_artifact_scoring` and
 `0027_submission_ticket_result_bounds`).
 
+**Fourth renumber (2026-12-04, inside the PR #72 merge of current main):** main consumed the
+0029 slot too (the `0025_level_ticket_results` rename chain ended at
+`0029_level_ticket_results.sql`), so the pair + the probe index moved one slot each - the
+tree's live chain tail is `0025_event_scoped_flow_uniqueness` → `0026_level_artifact_scoring`
+→ `0027_submission_ticket_result_bounds` → `0028_audit_action_prefix_index` →
+`0029_level_ticket_results` → `0030_db4_constraint_hardening` → `0031_db4_tenant_scoped_email`
+→ `0032_users_login_email_probe_index` (content unchanged throughout; the REVOKE still sorts
+after `0029_level_ticket_results.sql`). References elsewhere in this file and WAVE_LOG that
+say 0029/0030/0031 or `0026_level_ticket_results` are pre-renumber historical record.
+
 ## Wave 3 activation addendum (2026-12-04, session wave3-activation)
 
 - Owner directive received 2026-12-04: "Fix everything in DB-4 scope - find the best fix,
   proceed with the recorded recommended defaults, record decisions." Wave 3 implemented
   exactly per AUTH_EMAIL_BRIEF.md §5 and DECISIONS D-6; every activation is annotated
   "pending owner ratification".
-- Landed: `0030_db4_tenant_scoped_email.sql` (fail-closed within-tenant duplicate +
+- Landed: `0031_db4_tenant_scoped_email.sql` (fail-closed within-tenant duplicate +
   created_by-orphan preflights; `ix_app_users_email` dropped for UNIQUE
   `ix_app_users_tenant_email ON app.users (tenant_id, lower(email))`; Q6
   `fk_challenge_commands_created_by ... ON DELETE RESTRICT` with a conrelid-qualified

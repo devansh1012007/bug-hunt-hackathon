@@ -817,3 +817,33 @@ flagged commits verified absent from this branch's history, both files
 absent from this tree); local gitleaks 8.24.3 over this branch's
 remediation range, vs-main range and first-parent range: zero findings.
 Post-fold CI dispatch on the new HEAD recorded in the PR thread.
+
+## Entry 2026-12-04 (later): PR #72 merge-audit remediation round
+
+Merging current main (PR #110/#111 shared SelectedEvent context, REM-002 process split) and a
+fresh six-reviewer audit round produced this correction set; full detail lives in the PR
+thread. Dated corrections to earlier entries in this log:
+
+- **Fourth renumber (inside the PR #72 merge):** main's level-ticket rename chain ended at
+  `0029_level_ticket_results.sql`, consuming the 0029 slot. The DB-4 pair + the probe index
+  moved to `0030_db4_constraint_hardening.sql` / `0031_db4_tenant_scoped_email.sql` /
+  `0032_users_login_email_probe_index.sql` (content unchanged; the REVOKE still sorts after
+  the table-creating file). Earlier entries above (including the F-027 closure entry's
+  `0031_users_login_email_probe_index.sql` and the third-renumber addendum's chain tail)
+  quote pre-renumber slots and stay as written-at-the-time record;
+  STATUS.md's fourth-renumber addendum carries the current chain tail.
+- **F-020 (superseded by main, moot):** the AdminAccounts reset-CTA non-UUID demo-id guard
+  recorded at entry 755 as shipped was superseded by main's PR #110-era AdminAccounts
+  rewrite (the page now fetches real server accounts; no demo-store ids remain), so the
+  guard is moot on the merged tree. No functional risk either way; behavior is safe on
+  both sides of the supersede.
+
+Remediation round contents (six fresh-context reviewers R1-R6, findings folded in focused
+commits): the fence lock order restored to the stage-first M-7 order with an AST regression
+pin over all three submit paths; the deadline auto-scan's membership resolution scoped to
+the workspace's own event; the admin-triggered auto-submit job gated on the REM-021 leader
+lock; jobs.fail() ownership-guarded; the fenced workspace scan ordered before the legacy
+per-participant scan; the fence deadline contract aligned with every acceptance path (grace
+window + early close); docs renumber sweep; DECISIONS D-7/D-8 added (the workspace-fence
+per-user accommodation question recorded for the owner; the kill-switch x publication
+barrier interaction documented).

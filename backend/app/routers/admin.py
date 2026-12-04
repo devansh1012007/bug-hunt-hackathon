@@ -1203,7 +1203,7 @@ def register_event_participant(
             raise ApiError("TEAM_FULL", details={"team_id": f"Team member cap ({settings.max_team_members}) reached."})
 
         try:
-            # DB-4 Wave 3 (0028): email uniqueness is per tenant
+            # DB-4 Wave 3 (0031): email uniqueness is per tenant
             # (ix_app_users_tenant_email), so the existing-account lookup is
             # scoped to the event's tenant. An email registered in another
             # tenant is simply unknown here and a fresh passwordless participant

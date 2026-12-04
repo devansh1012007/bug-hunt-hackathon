@@ -20,7 +20,7 @@ answered, the items they gate stay blocked as noted; independent work proceeds.
 | Q3 | Can one participant hold memberships in multiple events at once? | Yes (historical/multi-event support retained); explicit active-event selection with validated membership; never arbitrary `LIMIT 1` | PENDING | Final event-selection contract; see D-2 interim |
 | Q4 | Confirm Archit remains owner of the migration-0003 event-ID uniqueness DDL | Preserve the existing TODO §6 assignment | PENDING (evidence supports preserving; see ARCHIT_STATUS.md) | Any reassignment/absorption of his migration |
 | Q5 | Block worker deletion while lease/result history references it? | RESTRICT/NO ACTION; retain evidence; keep nullable refs nullable where lifecycle requires | PENDING (recommended default assumed for the migration draft; see D-3) | Final delete semantics in migration 0029 |
-| Q6 | Add adjacent `challenge_commands.created_by` FK to DB-4 or track separately? | Track separately unless owner includes it | INCLUDED - **Activated 2026-12-04 under owner directive "fix everything in DB-4 scope"; pending owner ratification** (D-6): `fk_challenge_commands_created_by` (RESTRICT) landed in 0030 | 0030 (migration 0030_db4_tenant_scoped_email.sql) |
+| Q6 | Add adjacent `challenge_commands.created_by` FK to DB-4 or track separately? | Track separately unless owner includes it | INCLUDED - **Activated 2026-12-04 under owner directive "fix everything in DB-4 scope"; pending owner ratification** (D-6): `fk_challenge_commands_created_by` (RESTRICT) landed in 0031 | 0031 (migration 0031_db4_tenant_scoped_email.sql) |
 
 ## Orchestrator interim rulings (within approved scope, dated)
 
@@ -137,7 +137,7 @@ WAVE_LOG's wave3-activation entry):
 
 - **Q1 - email identity: tenant-local.** `ix_app_users_tenant_email` UNIQUE
   `(tenant_id, lower(email))` replaces the global `ix_app_users_email`
-  (`0030_db4_tenant_scoped_email.sql`; fail-closed within-tenant duplicate preflight per
+  (`0031_db4_tenant_scoped_email.sql`; fail-closed within-tenant duplicate preflight per
   the 0004/0005/0029 convention, never auto-repair). AUTH_EMAIL_BRIEF.md §5 is the
   implemented design verbatim.
 - **Q2 - login tenant context: stable tenant slug, resolved server-side, non-enumerating.**
@@ -182,10 +182,11 @@ WAVE_LOG's wave3-activation entry):
   participant (201), the within-tenant 422 message is preserved verbatim, and the
   behavior is pinned by `test_admin_managed_accounts.py::
   test_participant_email_registered_in_other_tenant_creates_fresh_local_account`
-  (fails loud on a pre-0030 chain). Known follow-up (non-blocking, recorded for the
-  DB-5 owner pass): the participant login "must be attached to a team" gate
-  (`routers/auth.py`) is not yet tenant-predicated - downstream queries all remain
-  `p.tenant_id`-scoped and fail closed, so no boundary is crossed.
+  (fails loud on a pre-0031 chain). Known follow-up (non-blocking, recorded for the
+  DB-5 owner pass): CLOSED by the F-026 fix (commit 392c6d3) - the participant login
+  "must be attached to a team" gate is now tenant-predicated
+  (`AND e.tenant_id = CAST(:tenant AS uuid)` in the membership check), with downstream
+  queries `p.tenant_id`-scoped and fail closed.
 
 ### D-7 (2026-12-04, PR #72 merge-audit round) - Workspace-fence deadline contract; one residual owner question
 

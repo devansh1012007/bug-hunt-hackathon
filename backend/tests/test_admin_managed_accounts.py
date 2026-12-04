@@ -219,7 +219,7 @@ def test_admin_only_participant_registration_move_remove_and_password_reset(clie
 
 
 def test_participant_email_registered_in_other_tenant_creates_fresh_local_account(client):
-    """DB-4 Wave 3 (0028): email uniqueness is per tenant, not global.
+    """DB-4 Wave 3 (0031): email uniqueness is per tenant, not global.
 
     An email that already exists in ANOTHER tenant must not block participant
     creation here: the existing-account lookup is scoped to the event's tenant

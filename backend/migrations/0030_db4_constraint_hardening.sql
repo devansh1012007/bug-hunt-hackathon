@@ -46,7 +46,7 @@
 -- participant_progress / level_drafts — old and new constraints, indexes, any
 -- renumbering) are Archit's upstream PR #93 (0025_event_scoped_flow_uniqueness.sql);
 -- this file never touches them, nor any 0003/0025_* DDL object — the DDL sets are
--- disjoint; the one grant-level touch on the 0026_level_ticket_results table is the
+-- disjoint; the one grant-level touch on the 0029_level_ticket_results table is the
 -- F-D-06/07 drift remediation, DECISIONS.md D-5 (MIGRATION_RUNBOOK.md §2,
 -- SCHEMA_MAP.md §4). Forward-only, expand-only: no row
 -- is deleted or rewritten. Applied by scripts/migrate.sh as pgadmin inside its
@@ -159,7 +159,7 @@ CREATE INDEX IF NOT EXISTS ix_app_review_items_active_queue
 -- suite enforces: the runtime role holds DML only — never TRUNCATE (ledger/
 -- workspace append-only guards are trigger-based, so TRUNCATE would bypass
 -- them), REFERENCES or TRIGGER. Upstream has since narrowed that migration's own
--- grant to the DML quartet (0026_level_ticket_results.sql), so on fresh
+-- grant to the DML quartet (0029_level_ticket_results.sql), so on fresh
 -- bootstraps this REVOKE is a no-op; it remains the belt-and-braces for upgrade
 -- databases that applied the original GRANT-ALL era file. gt_admin and scheduler
 -- keep ALL on app tables by policy (scripts/dev_db.sh grant block).

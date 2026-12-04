@@ -66,7 +66,7 @@ class LoginIn(BaseModel):
     # DB-4 Wave 3 (Q2 recorded answer, AUTH_EMAIL_BRIEF.md §3/§5): optional stable
     # tenant SLUG, resolved server-side against app.tenants.slug (unique,
     # 0001_init.sql:56-59). Additive and backward-compatible: omitting it keeps
-    # today's global-lookup behavior (with the 0030 fail-closed count-probe for
+    # today's global-lookup behavior (with the 0031 fail-closed count-probe for
     # ambiguous emails below). A raw tenant UUID is deliberately NOT handled as
     # such (SPEC §5.2: never trust an unauthenticated client UUID) — a UUID string
     # simply matches no slug and folds into the generic invalid-credentials path.
@@ -139,7 +139,7 @@ def login(body: LoginIn, request: Request, response: Response):
                 .first()
             )
         else:
-            # AEB §5.1 count-probe: since 0030 the same lower(email) may legally
+            # AEB §5.1 count-probe: since 0031 the same lower(email) may legally
             # exist in several tenants (ix_app_users_email is dropped for
             # ix_app_users_tenant_email). A tenant-less login must COUNT the
             # matches and fail closed on more than one — never pick an arbitrary
@@ -380,7 +380,7 @@ def register(
                 details={"email": body.email.lower(), "role": body.role, "password_setup_required": False},
             )
     except IntegrityError:
-        # 0028: the violating unique on app.users is now ix_app_users_tenant_email
+        # 0031: the violating unique on app.users is now ix_app_users_tenant_email
         # (duplicate email WITHIN the caller's tenant) — the same pre-existing
         # generic mapping serves the new violation unchanged (422, "This email is
         # already registered."). Cross-tenant duplicates are intentionally

@@ -152,7 +152,6 @@ jobs:
               tests/test_worker_jobs.py tests/test_worker_flow.py
               tests/test_worker_auto_submit.py
               tests/test_artifact_quota_cleanup.py
-              tests/test_db4_transitional_premerge.py
               tests/test_db4_multi_event_isolation.py
               tests/test_db4_catalog_integrity.py
           - group: v3.6-execution
@@ -272,15 +271,34 @@ jobs:
       # the participant-panel PR and four older ones were all unexecuted).
       # This guard makes that omission fail the required check instead.
       - name: Guard - every backend test file must be listed in a shard
+        # PR #72 fix (R6-5): the membership check is scoped to the
+        # backend-test-shards matrix test lists plus the process-isolation
+        # pytest invocation — a filename that only survives in a comment or a
+        # non-matrix step no longer satisfies the guard. Duplicate listings
+        # (a file executed by two shards) fail too.
         run: |
           status=0
+          # every tests/ path named inside the backend-test-shards matrix region
+          # (comment lines are stripped first so a filename that only survives
+          # in a comment does not count as listed)
+          matrix_listed=$(awk '/^  backend-test-shards:/{f=1;next} /^  backend-tests:/{f=0} f' .github/workflows/ci.yml \
+            | grep -v '^[[:space:]]*#' | grep -o 'tests/test_[A-Za-z0-9_]*\.py' | sort)
+          # every tests/ path named by the process-isolation job's run steps
+          isolation_listed=$(awk '/^  process-isolation:/{f=1;next} /^  frontend-quality:/{f=0} f' .github/workflows/ci.yml \
+            | grep -v '^[[:space:]]*#' | grep -o 'tests/test_[A-Za-z0-9_]*\.py' | sort)
           for file in backend/tests/test_*.py; do
             name=$(basename "$file")
-            if ! grep -q "$name" .github/workflows/ci.yml; then
-              echo "ERROR: $name is not referenced by the backend-test-shards matrix; it would never run in CI." >&2
+            listed="tests/$name"
+            if ! { printf '%s\n%s\n' "$matrix_listed" "$isolation_listed" | grep -qx "$listed"; }; then
+              echo "ERROR: $name is not referenced by the backend-test-shards matrix or the process-isolation pytest; it would never run in CI." >&2
               status=1
             fi
           done
+          dupes=$(printf '%s\n%s\n' "$matrix_listed" "$isolation_listed" | sort | uniq -d)
+          if [ -n "$dupes" ]; then
+            echo "ERROR: test file(s) listed by more than one shard or job: $dupes" >&2
+            status=1
+          fi
           exit "$status"
       - name: Install coverage tooling
         run: pip install pytest-cov==7.1.0

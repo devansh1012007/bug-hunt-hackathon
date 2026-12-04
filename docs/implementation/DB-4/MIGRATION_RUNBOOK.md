@@ -1,8 +1,20 @@
 # DB-4 MIGRATION_RUNBOOK
 
-Operational runbook for the DB-4 migrations (Devansh-owned `0029_db4_constraint_hardening.sql`
+Operational runbook for the DB-4 migrations (Devansh-owned `0030_db4_constraint_hardening.sql`
 + the Archit-owned `0025_event_scoped_flow_uniqueness.sql` integration). **Never run any of
 this against production or user data without explicit owner authorization.**
+
+> **Renumber addendum (2026-12-04, PR #72 merge).** Merging current main consumed the
+> 0029-0031 slots (main's `0029_level_ticket_results.sql` rename chain), so the DB-4 pair
+> + the probe index took the next free slots: constraint hardening `0030`, tenant-scoped
+> email `0031`, probe index `0032`. The tree's live chain tail is
+> `0025_event_scoped_flow_uniqueness` -> `0026_level_artifact_scoring` ->
+> `0027_submission_ticket_result_bounds` -> `0028_audit_action_prefix_index` ->
+> `0029_level_ticket_results` -> `0030_db4_constraint_hardening` ->
+> `0031_db4_tenant_scoped_email` -> `0032_users_login_email_probe_index`. Earlier
+> sections below that quote 0029/0030/0031/0026_level_ticket_results pre-renumber slots
+> are historical record (DECISIONS D-3 and the WAVE_LOG entries carry the full lineage);
+> the current filenames are the ones in this box.
 
 ## 1. Preflight (read-only, disposable DB / redacted extracts only - no PII exports)
 
@@ -33,33 +45,33 @@ DO-block pre-check refuses to run over dirty data (0004/0005 convention).
 
 - Runner: `scripts/migrate.sh` - transactional per file, advisory-lock serialized, applied
   in lexicographic filename order; tracking via `app.schema_migrations`.
-- Sequence on a DB that already has the live chain (pre-merge 2026-12-04: …
-  `0025_event_scoped_flow_uniqueness` → `0026_level_ticket_results` → `0029_db4_constraint_hardening`
-  → `0030_db4_tenant_scoped_email` → `0031_users_login_email_probe_index`; post-merge, main's
-  `0026_level_artifact_scoring` and `0027_submission_ticket_result_bounds` sit in their own slots
-  and the DB-4 files keep their order):
+- Sequence on the merged tree (2026-12-04, current filenames; every entry keeps its
+  authoring lineage - the files' own headers carry the full renumber history):
   1. `0025_event_scoped_flow_uniqueness.sql` (Archit's - LANDED via PR #93 + PR #99) - expand/
      contract of the three participant keys; idempotent; duplicate pre-check.
-  2. `0026_level_ticket_results.sql` (main; renamed from 0025_level_ticket_results.sql -
-     idempotent re-apply for DBs that recorded the old filename) - creates
+  2. `0026_level_artifact_scoring.sql` (main, PR #110 era) - creates
+     `app.submission_ticket_results`.
+  3. `0027_submission_ticket_result_bounds.sql` (main) - ticket-result bounds.
+  4. `0028_audit_action_prefix_index.sql` (main) - the audit.entries.action prefix index.
+  5. `0029_level_ticket_results.sql` (main; the 0025_level_ticket_results rename chain -
+     idempotent re-apply for DBs that recorded the old filenames) - creates
      `app.level_ticket_results` with the DML-quartet grant.
-  3. `0029_db4_constraint_hardening.sql` (Devansh's; drafted as 0026_db4_constraint_hardening.sql,
-     renumbered to 0027 after main took the 0026 slot, then to 0029 pre-merge after main consumed
-     0027 - DECISIONS D-3 + audit F-003) - gt_revisions FK+unique,
+  6. `0030_db4_constraint_hardening.sql` (Devansh's; drafted 0026 -> 0027 -> 0029 -> 0030
+     as main consumed each slot - DECISIONS D-3 + audit F-003) - gt_revisions FK+unique,
      execution_leases.worker_id / execution_results.lease_id FKs, review_items status
      index; all guarded (pg_constraint / IF NOT EXISTS); RESTRICT/NO ACTION; nullability
      preserved; narrows the runtime-role grant on `app.level_ticket_results` (the F-D-06/07
      drift, DECISIONS D-5) AFTER that table exists - the lexicographic order is now
      load-bearing, which is exactly why the renumber was required.
-  4. `0030_db4_tenant_scoped_email.sql` (Devansh's Wave 3; authored 0028, renumbered with the
+  7. `0031_db4_tenant_scoped_email.sql` (Devansh's Wave 3; authored 0028, renumbered with the
      pair) - drops the global `ix_app_users_email`, creates the tenant-scoped UNIQUE
      `ix_app_users_tenant_email` on (tenant_id, lower(email)), and lands the optional
      tenant slug login contract; preflight and deploy-order notes in the
      deploy-order section below (login tenant resolution deploys BEFORE the index
      goes live).
-  5. `0031_users_login_email_probe_index.sql` (Devansh's; audit F-027 closure) - plain,
+  8. `0032_users_login_email_probe_index.sql` (Devansh's; audit F-027 closure) - plain,
      NON-UNIQUE functional index `ix_app_users_lower_email` on (lower(email)) serving
-     the tenant-less login ambiguity probe in routers/auth.py (the 0030 unique's leading
+     the tenant-less login ambiguity probe in routers/auth.py (the 0031 unique's leading
      tenant_id column cannot serve it); index-only, no preflight, no constraints touched.
   - Renumber note: `0025_event_scoped_flow_uniqueness.sql` (Archit's) is never renumbered.
 - Deploy order constraint (code ↔ schema):
@@ -81,10 +93,10 @@ quartet later in the same run, so the role transiently holds the wider surface
 mid-provisioning. No concrete deploy-path scenario reaches this window: the app serves no
 traffic mid-run (fresh bootstraps start the API and worker only after the chain applies,
 and upgrades stop the old processes first), and the forward-only rule forbids editing
-already-applied migration files. Recorded and accepted. Note: `0029_db4_constraint_hardening.sql`
+already-applied migration files. Recorded and accepted. Note: `0030_db4_constraint_hardening.sql`
 additionally re-narrows the end-state grants on `app.level_ticket_results`
 (`REVOKE TRUNCATE, REFERENCES, TRIGGER`); it is a no-op on fresh bootstraps because
-`0026_level_ticket_results.sql` already grants the DML quartet, and remains the
+`0029_level_ticket_results.sql` already grants the DML quartet, and remains the
 belt-and-braces for upgrade databases that recorded the original GRANT ALL.
 
 ## 3. Upgrade validation (CI-runnable; local when PG provisioned)
