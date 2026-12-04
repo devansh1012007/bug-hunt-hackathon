@@ -384,3 +384,4 @@ Gated / deferred: D-003 (admin hostname / Cloudflare Access, production cutover 
 
 ## 10. Small but important fixes :
 - [ ] add admin and organizer login point
+- [ ] connecting the backendand frontend 
