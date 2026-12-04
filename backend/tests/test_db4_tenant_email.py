@@ -33,6 +33,7 @@ applies the full chain before pytest) remains the executor of record.
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager as _admin_contextmanager
 
 import psycopg
 import pytest
@@ -52,7 +53,22 @@ DUP_EMAIL = "wave3.duplicate@example.com"
 # Fixture identity: main's PR #74 review fix revoked INSERT on app.users from
 # the app_api runtime role, so account-provisioning fixtures below run on the
 # privileged admin engine (the same identity seed.py uses for provisioning).
-AdminSession = _admin_sessionmaker(bind=_admin_create_engine(ADMIN_URL), expire_on_commit=False)
+# admin_session mirrors app.db.app_session's commit-on-exit semantics.
+_admin_engine_obj = _admin_create_engine(ADMIN_URL)
+_AdminSessionMaker = _admin_sessionmaker(bind=_admin_engine_obj, expire_on_commit=False)
+
+
+@_admin_contextmanager
+def admin_session():
+    s = _AdminSessionMaker()
+    try:
+        yield s
+        s.commit()
+    except Exception:
+        s.rollback()
+        raise
+    finally:
+        s.close()
 
 
 def _pg_reachable() -> bool:
@@ -101,7 +117,7 @@ def _create_user(tenant_id: str, email: str, *, with_password: bool, role: str =
     tenant, and staff registration is scoped to the CALLER's tenant)."""
     from app import security
 
-    with AdminSession() as s:
+    with admin_session() as s:
         user_id = str(uuid.uuid4())
         s.execute(
             text(
@@ -227,7 +243,7 @@ def test_same_email_twice_in_one_tenant_rejected_by_new_index(client):
     _create_user(tenant, "wave3.same.tenant@example.com", with_password=False)
 
     with pytest.raises(IntegrityError) as excinfo:
-        with AdminSession() as s:
+        with admin_session() as s:
             s.execute(
                 text(
                     "INSERT INTO app.users (id, tenant_id, email, name, role) "

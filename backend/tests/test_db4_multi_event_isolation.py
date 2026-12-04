@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from contextlib import contextmanager as _admin_contextmanager
 
 import pytest
 from app import auto_submit, flow
@@ -51,7 +52,22 @@ FOREIGN_PW = "DB4-Foreign-Tenant-Pw-12!"
 # Fixture identity: main's PR #74 review fix revoked INSERT on app.users from
 # the app_api runtime role, so account-provisioning fixtures below run on the
 # privileged admin engine (the same identity seed.py uses for provisioning).
-AdminSession = _admin_sessionmaker(bind=_admin_create_engine(ADMIN_URL), expire_on_commit=False)
+# admin_session mirrors app.db.app_session's commit-on-exit semantics.
+_admin_engine_obj = _admin_create_engine(ADMIN_URL)
+_AdminSessionMaker = _admin_sessionmaker(bind=_admin_engine_obj, expire_on_commit=False)
+
+
+@_admin_contextmanager
+def admin_session():
+    s = _AdminSessionMaker()
+    try:
+        yield s
+        s.commit()
+    except Exception:
+        s.rollback()
+        raise
+    finally:
+        s.close()
 
 
 def _event_scoped_keys_present() -> bool:
@@ -465,7 +481,7 @@ def _foreign_tenant_world() -> dict:
     staff_id = str(uuid.uuid4())
     participant_email = f"db4-foreign-{uuid.uuid4().hex[:10]}@example.com"
     staff_email = f"db4-foreign-staff-{uuid.uuid4().hex[:10]}@example.com"
-    with AdminSession() as s:
+    with admin_session() as s:
         s.execute(
             text("INSERT INTO app.tenants (id, name, slug) VALUES (CAST(:i AS uuid), :n, :slug)"),
             {"i": tenant_id, "n": "DB-4 foreign tenant", "slug": f"db4-foreign-{uuid.uuid4().hex[:10]}"},
