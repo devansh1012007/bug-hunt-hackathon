@@ -473,8 +473,10 @@ def test_idempotency_key_replay_is_event_scoped(world, client):
         flow.advance_pointer(s, ctx["event_b"], ctx["multi_id"], 1, "exec")
         flow.set_level_status(s, ctx["event_b"], ctx["multi_id"], 1, "in_progress")
 
-    lock_repo(pc).raise_for_status()
-    enter_workspace(pc, 1).raise_for_status()
+    # Event B carries no repo_options rows (the world only inserts stages and
+    # the team), so the repo-lock route would 422 "Unknown repository option"
+    # here — and the submit path needs no lock: B's pointer already sits at
+    # (1, exec) with the level in_progress.
     second = submit_empty(pc, 1, key)
     assert second.status_code == 202, second.text
     assert second.json().get("replay") is not True, "a cross-event key reuse must NOT replay event A's receipt"
