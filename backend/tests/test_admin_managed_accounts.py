@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager as _admin_contextmanager
 
 from conftest import ADMIN_URL, STAFF_PW, login
 from fastapi.testclient import TestClient
@@ -12,7 +13,22 @@ from sqlalchemy.orm import sessionmaker as _admin_sessionmaker
 # Fixture identity: main's PR #74 review fix revoked INSERT on app.users from
 # the app_api runtime role, so account-provisioning fixtures below run on the
 # privileged admin engine (the same identity seed.py uses for provisioning).
-AdminSession = _admin_sessionmaker(bind=_admin_create_engine(ADMIN_URL), expire_on_commit=False)
+# admin_session mirrors app.db.app_session's commit-on-exit semantics.
+_admin_engine_obj = _admin_create_engine(ADMIN_URL)
+_AdminSessionMaker = _admin_sessionmaker(bind=_admin_engine_obj, expire_on_commit=False)
+
+
+@_admin_contextmanager
+def admin_session():
+    s = _AdminSessionMaker()
+    try:
+        yield s
+        s.commit()
+    except Exception:
+        s.rollback()
+        raise
+    finally:
+        s.close()
 
 
 def _staff(client, email: str) -> TestClient:
@@ -258,7 +274,7 @@ def test_participant_email_registered_in_other_tenant_creates_fresh_local_accoun
     team_id = team.json()["team_id"]
 
     foreign_email = f"cross-tenant-{uuid.uuid4().hex[:10]}@example.com"
-    with AdminSession() as s:
+    with admin_session() as s:
         local_tenant_id = s.execute(
             text("SELECT tenant_id FROM app.users WHERE email = 'admin@example.com'")
         ).scalar_one()
