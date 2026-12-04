@@ -9,9 +9,16 @@ import uuid
 
 from app.config import settings
 from app.workspace import encode_document, reset_admission_state
-from conftest import login
+from conftest import ADMIN_URL, login
 from fastapi.testclient import TestClient
 from flow_helpers import TEAM1, advance_team, db_exec, enter_workspace, flow_client, go_live, open_level_window
+from sqlalchemy import create_engine as _admin_create_engine
+from sqlalchemy.orm import sessionmaker as _admin_sessionmaker
+
+# Fixture identity: main's PR #74 review fix revoked INSERT on app.users from
+# the app_api runtime role, so account-provisioning fixtures below run on the
+# privileged admin engine (the same identity seed.py uses for provisioning).
+AdminSession = _admin_sessionmaker(bind=_admin_create_engine(ADMIN_URL), expire_on_commit=False)
 
 
 def _fenced_workspace(client: TestClient, emails=None):
@@ -614,14 +621,13 @@ def test_fence_closes_a_cold_member_whose_rows_were_preseeded_outside_the_transa
     """
     import ast as _ast
 
-    from app.db import app_session
     from sqlalchemy import text
 
     _pc, data = _fenced_workspace(client)
 
     # a cold member: in the team, with a user row, with NO participant rows
     # (the admin add-member shape - admin.py inserts only team_members)
-    with app_session() as s:
+    with AdminSession() as s:
         lead = s.execute(text("SELECT id FROM app.users WHERE email = :e"), {"e": "p1.team1@example.com"}).scalar_one()
         cold = str(__import__("uuid").uuid4())
         s.execute(
@@ -652,7 +658,7 @@ def test_fence_closes_a_cold_member_whose_rows_were_preseeded_outside_the_transa
 
     assert scan_and_submit_fenced() == 1
 
-    with app_session() as s:
+    with AdminSession() as s:
         rows = s.execute(
             text("SELECT count(*) FROM app.participant_pointers WHERE user_id = CAST(:u AS uuid)"),
             {"u": cold},
