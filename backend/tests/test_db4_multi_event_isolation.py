@@ -473,10 +473,27 @@ def test_idempotency_key_replay_is_event_scoped(world, client):
         flow.advance_pointer(s, ctx["event_b"], ctx["multi_id"], 1, "exec")
         flow.set_level_status(s, ctx["event_b"], ctx["multi_id"], 1, "in_progress")
 
-    # Event B carries no repo_options rows (the world only inserts stages and
-    # the team), so the repo-lock route would 422 "Unknown repository option"
-    # here — and the submit path needs no lock: B's pointer already sits at
-    # (1, exec) with the level in_progress.
+    # B's submit path gates on REPO_NOT_LOCKED, and world() creates no
+    # challenge version or repo option for B (only A, the seeded event, has
+    # them) — provision a published version + option so the lead can lock.
+    with app_session() as s:
+        cv_b = str(uuid.uuid4())
+        s.execute(
+            text(
+                "INSERT INTO app.challenge_versions (id, event_id, slug, title, version, status, published_at) "
+                "VALUES (CAST(:i AS uuid), CAST(:e AS uuid), :slug, 'DB-4 Idem Event B challenge', 1, 'published', now())"
+            ),
+            {"i": cv_b, "e": ctx["event_b"], "slug": f"db4-idem-{uuid.uuid4().hex[:8]}"},
+        )
+        s.execute(
+            text(
+                "INSERT INTO app.repo_options (id, event_id, option_key, label, description, challenge_version_id) "
+                "VALUES (CAST(:i AS uuid), CAST(:e AS uuid), 'A', 'DB-4 Idem option A', '', CAST(:cv AS uuid))"
+            ),
+            {"i": str(uuid.uuid4()), "e": ctx["event_b"], "cv": cv_b},
+        )
+
+    lock_repo(pc).raise_for_status()
     second = submit_empty(pc, 1, key)
     assert second.status_code == 202, second.text
     assert second.json().get("replay") is not True, "a cross-event key reuse must NOT replay event A's receipt"
