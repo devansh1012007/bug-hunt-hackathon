@@ -198,7 +198,6 @@ test('Submissions hides the workspace CTA while the levels query is pending', as
     })
     assert.ok(html.includes('No submissions yet'), 'empty state heading must render')
     assert.ok(!html.includes('Open workspace'), 'no targetless "Open workspace" while levels is pending')
-
   } finally {
     unmockFetch()
     await stop()

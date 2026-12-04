@@ -15,7 +15,7 @@ Deployment reality (verified from the repository only):
 Triggers:
 
 - `push` to `main` and `sidequests-wip`.
-- `pull_request` to `main` only.
+- `pull_request` against ANY base branch — every PR in the repository runs the full suite. (2026-12-05: the `branches: [main]` filter was removed after the PR #72 split's stacked slices — bases `pr72/*` — ran zero Actions CI; the same un-filtered trigger is distributed on every slice branch so each PR's merge ref carries it.)
 - `contents: read` permission.
 - Concurrency group per workflow and ref; `cancel-in-progress` is true for pull requests only.
 
@@ -93,12 +93,12 @@ Actions are pinned to full commit SHAs with version comments, matching `ci.yml`:
 ## 2. Secrets needed
 
 - No repository secrets are required by the required jobs or the advisory CodeQL workflow. The secret scan and CodeQL read the automatically provided `GITHUB_TOKEN`; backend test shards use the conftest-provided test secret and dev role credentials scoped to their own throwaway service database; frontend jobs need nothing.
-- If deployment automation is added later (image build/push, Pages deploy, SSH to the VM), introduce exactly the tokens those steps need (`GH_TOKEN`/deploy key, Cloudflare API token, registry credentials) as GitHub Actions secrets, least-privilege, and never echo them.
+- The Pages deploy uses the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (least-privilege, never echoed). If backend image push / SSH automation is added later, introduce exactly the tokens those steps need as GitHub Actions secrets under the same rules.
 - Secret hygiene (SEC-04 area): no production JWT secret in CI; the production `JWT_SECRET` lives only in the VM env file.
 
 ## 3. What CI deliberately does NOT do (yet)
 
-- No deployment job: deploys are manual per `DEPLOYMENT_RUNBOOK.md` until a compose-based pipeline is proven on the real VM.
+- Frontend CD exists: `deploy-pages.yml` builds the participant SPA and deploys it to Cloudflare Pages (project `echoflow-app`) on `push` to `main` and on operator `workflow_dispatch`; every pull_request runs the same job as build-only validation — the deploy step is gated to non-PR events so an unreviewed PR can never deploy, and the concurrency group is per-ref. The backend/compose deployment remains manual per `DEPLOYMENT_RUNBOOK.md` until a compose-based pipeline is proven on the real VM.
 - No arm64 image builds or image scanning (the committed Dockerfile has no image build or arm64 test in CI yet; the D1 guide requires arm64-tested images before event day).
 - No load rehearsal and no external penetration test: both are readiness gates that a workflow cannot satisfy.
 - Branch protection is a GitHub repository setting, not a workflow step; its status must be checked on GitHub and cannot be inferred from this file.
