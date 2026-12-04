@@ -37,14 +37,21 @@ import uuid
 import pytest
 from app import auto_submit, flow
 from app.db import app_session, db_now
-from conftest import login
+from conftest import ADMIN_URL, login
 from fastapi.testclient import TestClient
 from flow_helpers import enter_workspace, flow_client, go_live, lock_repo, open_level_window, submit_empty
+from sqlalchemy import create_engine as _admin_create_engine
 from sqlalchemy import text
 from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.orm import sessionmaker as _admin_sessionmaker
 
 MULTI_EMAIL = "p1.team1@example.com"
 FOREIGN_PW = "DB4-Foreign-Tenant-Pw-12!"
+
+# Fixture identity: main's PR #74 review fix revoked INSERT on app.users from
+# the app_api runtime role, so account-provisioning fixtures below run on the
+# privileged admin engine (the same identity seed.py uses for provisioning).
+AdminSession = _admin_sessionmaker(bind=_admin_create_engine(ADMIN_URL), expire_on_commit=False)
 
 
 def _event_scoped_keys_present() -> bool:
@@ -458,7 +465,7 @@ def _foreign_tenant_world() -> dict:
     staff_id = str(uuid.uuid4())
     participant_email = f"db4-foreign-{uuid.uuid4().hex[:10]}@example.com"
     staff_email = f"db4-foreign-staff-{uuid.uuid4().hex[:10]}@example.com"
-    with app_session() as s:
+    with AdminSession() as s:
         s.execute(
             text("INSERT INTO app.tenants (id, name, slug) VALUES (CAST(:i AS uuid), :n, :slug)"),
             {"i": tenant_id, "n": "DB-4 foreign tenant", "slug": f"db4-foreign-{uuid.uuid4().hex[:10]}"},

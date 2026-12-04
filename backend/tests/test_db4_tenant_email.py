@@ -37,8 +37,10 @@ import uuid
 import psycopg
 import pytest
 from conftest import ADMIN_URL, PGPORT
+from sqlalchemy import create_engine as _admin_create_engine
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker as _admin_sessionmaker
 
 # Same DSNs as conftest (PGPORT-aware), in plain libpq form for psycopg.
 ADMIN_DSN = ADMIN_URL.replace("+psycopg", "")
@@ -46,6 +48,11 @@ SERVER_DSN = f"postgresql://pgadmin@127.0.0.1:{PGPORT}/postgres"
 
 PW = "Wave3-Tenant-Password-123!"
 DUP_EMAIL = "wave3.duplicate@example.com"
+
+# Fixture identity: main's PR #74 review fix revoked INSERT on app.users from
+# the app_api runtime role, so account-provisioning fixtures below run on the
+# privileged admin engine (the same identity seed.py uses for provisioning).
+AdminSession = _admin_sessionmaker(bind=_admin_create_engine(ADMIN_URL), expire_on_commit=False)
 
 
 def _pg_reachable() -> bool:
@@ -93,9 +100,8 @@ def _create_user(tenant_id: str, email: str, *, with_password: bool, role: str =
     """Insert a user directly (the participant API cannot express a second
     tenant, and staff registration is scoped to the CALLER's tenant)."""
     from app import security
-    from app.db import app_session
 
-    with app_session() as s:
+    with AdminSession() as s:
         user_id = str(uuid.uuid4())
         s.execute(
             text(
@@ -219,10 +225,9 @@ def test_same_email_twice_in_one_tenant_rejected_by_new_index(client):
     ix_app_users_tenant_email specifically (the old global unique is gone)."""
     tenant, _ = _create_tenant("wave3-dup")
     _create_user(tenant, "wave3.same.tenant@example.com", with_password=False)
-    from app.db import app_session
 
     with pytest.raises(IntegrityError) as excinfo:
-        with app_session() as s:
+        with AdminSession() as s:
             s.execute(
                 text(
                     "INSERT INTO app.users (id, tenant_id, email, name, role) "
