@@ -1,0 +1,128 @@
+import { useEffect } from 'react'
+import { Route, Routes, Navigate } from 'react-router-dom'
+import { PublicLayout, RequireRole, ConsoleShell } from './components/chrome'
+import ErrorBoundary from './components/ErrorBoundary'
+import { submitFromOutbox } from './lib/api-levels'
+import Landing from './pages/Landing'
+import Rules from './pages/Rules'
+import Privacy from './pages/Privacy'
+import Terms from './pages/Terms'
+import Login from './pages/Login'
+import NotFound from './pages/NotFound'
+import EventDetails from './pages/EventDetails'
+import LevelExplain from './pages/participant/LevelExplain'
+import LevelRules from './pages/participant/LevelRules'
+import LevelGuide from './pages/participant/LevelGuide'
+import LevelKnowMore from './pages/participant/LevelKnowMore'
+import LevelWorkspace from './pages/participant/LevelWorkspace'
+import WorkspaceRedirect from './pages/participant/WorkspaceRedirect'
+import Submissions from './pages/participant/Submissions'
+import SubmissionDetail from './pages/participant/SubmissionDetail'
+import Results from './pages/participant/Results'
+import Leaderboard from './pages/participant/Leaderboard'
+import Account from './pages/participant/Account'
+import Dashboard from './pages/participant/Dashboard'
+
+// REM-002 Wave 4 (spec §4.8): the PUBLIC participant artifact. This entry
+// statically imports ONLY participant surfaces: no admin/reviewer page, no
+// staff shell, no GT-authoring string may be reachable from this module (the
+// import graph IS the boundary; no lazy chunks). The staff counterpart lives
+// in src/StaffApp.tsx behind the admin.html entry (dist/staff), and
+// scripts/check_participant_bundle.sh scans the built bytes of THIS artifact
+// in CI.
+export default function ParticipantApp() {
+  // REM-030: drain the offline submission outbox when the connection returns
+  // (and once at startup if already online); replays keep their idempotency
+  // keys so the server records each submission at most once.
+  useEffect(() => {
+    if (!navigator.onLine) return
+    void submitFromOutbox().catch(() => undefined)
+    const onOnline = () => {
+      void submitFromOutbox().catch(() => undefined)
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [])
+
+  return (
+    <ErrorBoundary>
+      <Routes>
+      {/* Public case file */}
+      <Route element={<PublicLayout />}>
+        <Route path="/" element={<Landing />} />
+        <Route path="/event" element={<EventDetails />} />
+        <Route path="/rules" element={<Rules />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/terms" element={<Terms />} />
+      </Route>
+
+      <Route path="/login" element={<Login />} />
+
+      {/* Participant four-level experience */}
+      <Route
+        path="/dashboard"
+        element={
+          <RequireRole roles={['participant']}>
+            <ConsoleShell>
+              <Dashboard />
+            </ConsoleShell>
+          </RequireRole>
+        }
+      />
+
+      {/* Level workspace: own chrome, guarded by RequireRole + the page-level
+          server-derived guard. */}
+      <Route
+        path="/level/:levelNo/run"
+        element={
+          <RequireRole roles={['participant']}>
+            <LevelWorkspace />
+          </RequireRole>
+        }
+      />
+
+      {/* Level routes: guards inside each page redirect to the server's
+          current node; guards are UX only, the backend re-checks everything. */}
+      <Route
+        path="/level/:levelNo"
+        element={
+          <RequireRole roles={['participant']}>
+            <ConsoleShell>
+              <Routes>
+                <Route path="explain" element={<LevelExplain />} />
+                <Route path="rules" element={<LevelRules />} />
+                <Route path="guide" element={<LevelGuide />} />
+                <Route path="repo/:optionKey" element={<LevelKnowMore />} />
+              </Routes>
+            </ConsoleShell>
+          </RequireRole>
+        }
+      />
+
+      {/* Participant console: v1 compatibility routes. The Lobby and the v1
+          single-round workspace are superseded by the four-level flow; their
+          URLs redirect to the dashboard. */}
+      <Route
+        path="/app"
+        element={
+          <RequireRole roles={['participant']}>
+            <ConsoleShell>
+              <Routes>
+                <Route index element={<Navigate to="/dashboard" replace />} />
+                <Route path="workspace" element={<WorkspaceRedirect />} />
+                <Route path="submissions" element={<Submissions />} />
+                <Route path="submissions/:submissionId" element={<SubmissionDetail />} />
+                <Route path="results" element={<Results />} />
+                <Route path="leaderboard" element={<Leaderboard />} />
+                <Route path="account" element={<Account />} />
+              </Routes>
+            </ConsoleShell>
+          </RequireRole>
+        }
+      />
+
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+    </ErrorBoundary>
+  )
+}

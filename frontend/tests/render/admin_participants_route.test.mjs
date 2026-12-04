@@ -8,6 +8,12 @@
 //   2. the route table mounts the real page and nothing in src references the
 //      removed twin or its CSV wizard,
 //   3. the admin sidebar label matches the mounted page.
+//
+// SSR tier: prefetch is test-owned; the query-contract test below pins the
+// component's real queryFn (exact queryKey literal and request-URL fragment
+// read from the page source) so key/URL drift fails this suite (PDF-MAJ-4).
+// Real fetching and event-driven flows are covered by the client tier in
+// tests/render/client/.
 
 import { test } from 'node:test'
 import { readFile, readdir } from 'node:fs/promises'
@@ -18,36 +24,23 @@ import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import { startHarness, mockFetch, unmockFetch, assert } from './harness.mjs'
+import { startHarness, mockFetch, unmockFetch, grepSrc, assertQueryContract, assert } from './harness.mjs'
 
 const SRC_ROOT = fileURLToPath(new URL('../../src', import.meta.url))
-const APP_SRC = join(SRC_ROOT, 'App.tsx')
+// REM-002 split: admin routes live in the STAFF artifact (StaffApp.tsx); the
+// public App entry is ParticipantApp.tsx and carries no admin surface.
+const APP_SRC = join(SRC_ROOT, 'StaffApp.tsx')
+const PAGE_SRC = join(SRC_ROOT, 'pages/admin/Participants.tsx')
+// Issue #106: the shared events-list query lives in the SelectedEvent
+// provider now, so its contract is pinned against the provider source.
+const SELECTED_EVENT_SRC = join(SRC_ROOT, 'admin/SelectedEvent.tsx')
 
-/** Every .ts/.tsx file under src/ containing any of the given needles. */
-async function grepSrc(needles) {
-  const hits = []
-  async function walk(dir) {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name)
-      if (entry.isDirectory()) {
-        await walk(full)
-        continue
-      }
-      if (!/\.(ts|tsx)$/.test(entry.name)) continue
-      const text = await readFile(full, 'utf8')
-      for (const needle of needles) {
-        if (text.includes(needle)) hits.push(`${full} contains ${needle}`)
-      }
-    }
-  }
-  await walk(SRC_ROOT)
-  return hits
-}
 
 test('the routed participants page is the API-backed roster, not the sample store twin', async () => {
   const { load, stop } = await startHarness()
   try {
     const { AuthProvider } = await load('/src/lib/auth.tsx')
+    const { SelectedEventProvider } = await load('/src/admin/SelectedEvent.tsx')
     const { api } = await load('/src/lib/api.ts')
     const AdminParticipants = (await load('/src/pages/admin/Participants.tsx')).default
     const calls = mockFetch([
@@ -59,7 +52,9 @@ test('the routed participants page is the API-backed roster, not the sample stor
               id: '11111111-1111-4111-8111-111111111111',
               slug: 'fall-back',
               name: 'Fall Back 2026',
-              status: 'Live',
+              // lowercase enum, exactly what the API answers (NIT-27: this
+              // fixture used to carry an uppercase 'Live' the API never sends)
+              status: 'live',
               starts_at: null,
               ends_at: null,
               timezone: 'Asia/Kolkata',
@@ -74,8 +69,9 @@ test('the routed participants page is the API-backed roster, not the sample stor
         },
       },
     ])
-    // Prefetch the page's own query key through the app's api() module so the
-    // tested path is the real wiring: page -> useQuery -> api -> fetch.
+    // Prefetch the SelectedEvent provider's events query through the app's
+    // api() module so the tested path is the real wiring: provider ->
+    // useQuery -> api -> fetch (the page consumes the provider's context).
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } },
     })
@@ -87,7 +83,7 @@ test('the routed participants page is the API-backed roster, not the sample stor
         createElement(
           MemoryRouter,
           { initialEntries: ['/admin/participants'] },
-          createElement(AuthProvider, null, createElement(AdminParticipants)),
+          createElement(AuthProvider, null, createElement(SelectedEventProvider, null, createElement(AdminParticipants))),
         ),
       ),
     )
@@ -109,12 +105,14 @@ test('the routed participants page is the API-backed roster, not the sample stor
 
 test('no route mounts the sample data twin; /admin/participants routes to the real page', async () => {
   const appSrc = await readFile(APP_SRC, 'utf8')
+  // Round 3 (m10): intent regexes instead of exact source strings - an
+  // innocent reformat (quote style, attribute order) must not break them.
   assert.ok(
-    appSrc.includes("import AdminParticipants from './pages/admin/Participants'"),
-    'App.tsx must import the API-backed participants page',
+    /import\s+AdminParticipants\s+from\s+["']\.\/pages\/admin\/Participants["']/.test(appSrc),
+    'StaffApp.tsx must import the API-backed participants page',
   )
   assert.ok(
-    appSrc.includes('<Route path="participants" element={<AdminParticipants />} />'),
+    /<Route\b[^>]*path=["']participants["'][^>]*element=\{[^}]*<AdminParticipants\s*\/>[^}]*\}/.test(appSrc),
     'the participants route must mount the real page',
   )
   // The twin and its local-only CSV wizard are deleted, and no source file
@@ -154,4 +152,18 @@ test('the admin sidebar labels the participants section to match the mounted pag
     unmockFetch()
     await stop()
   }
+})
+
+test("query contract: the prefetched keys and URLs appear in the pages' real queryFns (PDF-MAJ-4)", async () => {
+  // The SSR prefetch is test-owned; the fixtures above are aligned to the
+  // component, and this pin reads the real source so future key/URL drift
+  // fails here instead of rendering green from the prefetched cache. The
+  // events list moved to the SelectedEvent provider (issue #106); the pin
+  // moves with the key instead of being deleted.
+  const selectedEventSrc = await readFile(SELECTED_EVENT_SRC, 'utf8')
+  assertQueryContract(
+    selectedEventSrc,
+    [{ key: "['admin-events']", url: '/v1/admin/events?' }],
+    'src/admin/SelectedEvent.tsx',
+  )
 })

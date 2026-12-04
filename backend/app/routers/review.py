@@ -15,22 +15,22 @@ from __future__ import annotations
 import base64
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from ..audit import audit_write
-from ..db import app_session, uuid7
+from ..db import app_session, db_now, uuid7
 from ..deps import Principal, require_matrix_action
-from ..errors import ApiError
+from ..errors import ApiError, require_reason
 from ..jobs import enqueue
 from ..review_decisions import (
-    REVIEW_DECISIONS,
+    LEGAL_REVIEW_DECISIONS,
+    REVIEW_DECISION_OUTCOMES,
     REVIEW_ITEM_DECIDED_STATUS,
     requeues_second_review,
-    submission_status_for,
 )
 from ..tenancy import require_tenant, tenant_filter_clause
 
@@ -81,6 +81,13 @@ def review_queue(
         filter_clauses: list[str] = [tenant_clause]
         binds: dict = {"_tfilter": tenant_bind}
         if status:
+            # Review fix (round 3, nit 7): a typo in the status filter used to
+            # yield a silent empty page; validate the vocabulary and 422.
+            if status not in ("open", "claimed", "decided"):
+                raise ApiError(
+                    "VALIDATION_ERROR",
+                    details={"status": "Queue status filter must be one of: open, claimed, decided."},
+                )
             filter_clauses.append("ri.status = :status")
             binds["status"] = status
         else:
@@ -173,7 +180,7 @@ def _submission_has_open_second_review(s, submission_id: str) -> bool:
 
 
 @router.post("/review/items/{item_id}/claim")
-def claim_item(item_id: str, p: Principal = _claim_guard):
+def claim_item(item_id: str, request: Request, p: Principal = _claim_guard):
     """Claim a queue item for review (REM-001 tenant scope, REM-012 idempotency).
 
     DEC-6: reviewer-only; organizers/admins are monitor-only on the queue.
@@ -184,7 +191,7 @@ def claim_item(item_id: str, p: Principal = _claim_guard):
             s.execute(
                 text(
                     "SELECT ri.id, ri.status, ri.claimed_by, ri.claimed_at, ri.submission_id, ri.reason, "
-                    "st.status AS stage_status, st.results_published_at "
+                    "st.results_published_at "
                     "FROM app.review_items ri JOIN app.submissions sub ON sub.id = ri.submission_id "
                     "JOIN app.stages st ON st.id = sub.stage_id "
                     "WHERE ri.id = CAST(:i AS uuid) AND sub.tenant_id = CAST(:tid AS uuid) FOR UPDATE OF ri, st"
@@ -201,19 +208,16 @@ def claim_item(item_id: str, p: Principal = _claim_guard):
         # reviewers resolve the backlog that blocks its re-release (migration
         # 0011 deliberately does not backfill old rows).
         if row["results_published_at"] is not None:
-            raise ApiError(
-                "VALIDATION_ERROR", details={"decision": "Results have already been published for this stage."}
-            )
+            raise ApiError("VALIDATION_ERROR", details={"claim": "Results have already been published for this stage."})
         if row["status"] == "decided":
             raise ApiError("VALIDATION_ERROR", details={"claim": "Item already decided."})
         if row["reason"] == "needs_second_review" or _submission_has_open_second_review(s, str(row["submission_id"])):
             prior_review = s.execute(
                 text(
-                    "SELECT 1 FROM app.reviews WHERE submission_id = "
-                    "(SELECT submission_id FROM app.review_items WHERE id = CAST(:i AS uuid)) "
+                    "SELECT 1 FROM app.reviews WHERE submission_id = CAST(:sid AS uuid) "
                     "AND reviewer_id = CAST(:u AS uuid) LIMIT 1"
                 ),
-                {"i": item_id, "u": p.id},
+                {"sid": str(row["submission_id"]), "u": p.id},
             ).first()
             if prior_review is not None:
                 raise ApiError("AUTH_FORBIDDEN", message="A second review must be completed by a different reviewer.")
@@ -223,13 +227,17 @@ def claim_item(item_id: str, p: Principal = _claim_guard):
                 return {"ok": True}
             # Different reviewer's active claim: conflict if fresh, takeover if stale.
             claimed_at = row["claimed_at"]
-            claim_fresh = claimed_at is not None and datetime.now(UTC) - claimed_at < timedelta(
-                minutes=CLAIM_TIMEOUT_MIN
-            )
+            # PDF-Q5: claimed_at is written by PostgreSQL now(); compare it
+            # against the same DB clock (TIM-01/02) so app/DB skew cannot
+            # widen or shrink the 10-minute takeover boundary.
+            claim_fresh = claimed_at is not None and db_now(s) - claimed_at < timedelta(minutes=CLAIM_TIMEOUT_MIN)
             if claim_fresh:
                 # REM-012: another reviewer's active claim is a conflict, not a soft validation error.
                 raise ApiError("IDEMPOTENCY_CONFLICT")
             # A claim older than CLAIM_TIMEOUT_MIN is stale and may be taken over.
+            # PDF-Q14 policy: a reviewer releasing their OWN stale claim stays
+            # allowed with no age ceiling (claimer-only release, DEC-6); the
+            # age ceiling governs only cross-reviewer takeover, not self-release.
         s.execute(
             text(
                 "UPDATE app.review_items SET status='claimed', claimed_by = CAST(:u AS uuid), claimed_at = now() "
@@ -238,8 +246,44 @@ def claim_item(item_id: str, p: Principal = _claim_guard):
             {"u": p.id, "i": item_id},
         )
         s.execute(
-            text("UPDATE app.submissions SET status='in_review' WHERE id = CAST(:sid AS uuid)"),
+            text(
+                # Review fix (round 3, m1): flip ONLY needs_review -> in_review.
+                # The unconditional write destroyed the pre-claim status of
+                # submissions in any other state - e.g. a matched_auto CTF
+                # submission whose auto_accept_confirm item was claimed, or a
+                # fresh artifact still in 'received' - so claim+release always
+                # landed them in needs_review: release's guarded revert
+                # (in_review -> needs_review) cannot restore a state the claim
+                # overwrote. matched_auto submissions stay matched_auto, which
+                # also keeps them out of the stage_release_blockers unresolved
+                # count, matching the barrier's deliberate exclusion of
+                # auto_accept_confirm work.
+                "UPDATE app.submissions SET status='in_review' "
+                "WHERE id = CAST(:sid AS uuid) AND status = 'needs_review'"
+            ),
             {"sid": str(row["submission_id"])},
+        )
+        # Review fix (round 3, m2): the claim->release->reclaim lifecycle is
+        # auditable end to end - release and decide already write audit rows;
+        # a FRESH claim and the silent >10-minute stale-claim takeover now
+        # write one too (the reviewer's own re-claim no-op above stays
+        # un-audited, mirroring the release idempotent no-op).
+        took_over_stale = bool(
+            row["status"] == "claimed" and row["claimed_by"] is not None and str(row["claimed_by"]) != p.id
+        )
+        audit_write(
+            s,
+            actor_id=p.id,
+            actor_role=p.role,
+            action="review.claimed",
+            entity_type="review_item",
+            entity_id=item_id,
+            request_id=request.state.request_id,
+            details={
+                "submission_id": str(row["submission_id"]),
+                "took_over_stale": took_over_stale,
+            },
+            event_scope="review",
         )
     return {"ok": True}
 
@@ -255,17 +299,16 @@ def release_claim(item_id: str, body: ReleaseIn, request: Request, p: Principal 
 
     DEC-6: reviewer-only; organizers/admins are monitor-only on the queue.
     """
-    reason = body.reason.strip()
-    if not reason or len(reason) < 3:
-        # REM-005: blank/short reasons are rejected for lifecycle mutations.
-        raise ApiError("REASON_REQUIRED", details={"reason": "Reason must be 3..500 characters."})
+    # REM-005: blank/short reasons are rejected for lifecycle mutations
+    # (single shared helper with admin._require_reason; PDF-NIT-7).
+    reason = require_reason(body.reason, field="reason")
     with app_session() as s:
         tid = require_tenant(s, p.tenant_id)
         row = (
             s.execute(
                 text(
                     "SELECT ri.id, ri.status, ri.claimed_by, ri.claimed_at, ri.submission_id, "
-                    "st.status AS stage_status, st.results_published_at "
+                    "st.results_published_at "
                     "FROM app.review_items ri JOIN app.submissions sub ON sub.id = ri.submission_id "
                     "JOIN app.stages st ON st.id = sub.stage_id "
                     "WHERE ri.id = CAST(:i AS uuid) AND sub.tenant_id = CAST(:tid AS uuid) FOR UPDATE OF ri, st"
@@ -307,7 +350,9 @@ def release_claim(item_id: str, body: ReleaseIn, request: Request, p: Principal 
         if row["status"] != "claimed" or row["claimed_by"] is None:
             # Idempotent convergence (REM-012 claim-replay precedent): an open
             # item is already in the target state; retry-safe, no audit row.
-            return {"ok": True}
+            # Review fix (round 3, nit 5): released=false makes the no-op
+            # observable instead of indistinguishable from a real release.
+            return {"ok": True, "released": False}
         updated = s.execute(
             text(
                 "UPDATE app.review_items SET status='open', claimed_by=NULL, claimed_at=NULL "
@@ -317,19 +362,33 @@ def release_claim(item_id: str, body: ReleaseIn, request: Request, p: Principal 
         )
         if updated.rowcount != 1:
             # Serialized by FOR UPDATE, but keep the guard as defense in depth.
-            return {"ok": True}
+            return {"ok": True, "released": False}
         # Review fix (wave 2, cycle 1): revert ONLY the in_review state the
         # claim created. An unconditional SET needs_review would relabel a
         # submission whose claim sat on a different current state (e.g. an
         # auto_accept_confirm item on a matched_auto submission, or an
         # artifact still in received) instead of restoring it.
-        s.execute(
+        # Merge hardening (upstream): skip the revert when ANOTHER claimed
+        # review item of the same submission still holds a live claim
+        # (two-item submissions, e.g. after a needs_second_review requeue) -
+        # releasing one item must not stomp the in_review state the sibling
+        # claim relies on. The stage row lock this transaction already holds
+        # serializes against sibling claim/decision endpoints.
+        other_claimed = s.execute(
             text(
-                "UPDATE app.submissions SET status='needs_review' "
-                "WHERE id = CAST(:sid AS uuid) AND status = 'in_review'"
+                "SELECT 1 FROM app.review_items WHERE submission_id = CAST(:sid AS uuid) "
+                "AND id <> CAST(:i AS uuid) AND status = 'claimed' LIMIT 1"
             ),
-            {"sid": str(row["submission_id"])},
-        )
+            {"sid": str(row["submission_id"]), "i": item_id},
+        ).first()
+        if other_claimed is None:
+            s.execute(
+                text(
+                    "UPDATE app.submissions SET status='needs_review' "
+                    "WHERE id = CAST(:sid AS uuid) AND status = 'in_review'"
+                ),
+                {"sid": str(row["submission_id"])},
+            )
         audit_write(
             s,
             actor_id=p.id,
@@ -341,7 +400,7 @@ def release_claim(item_id: str, body: ReleaseIn, request: Request, p: Principal 
             details={"submission_id": str(row["submission_id"]), "reason": reason},
             event_scope="review",
         )
-    return {"ok": True}
+    return {"ok": True, "released": True}
 
 
 @router.get("/review/items/{item_id}")
@@ -419,14 +478,16 @@ class RubricScores(BaseModel):
 
 
 # MANUAL-REVALIDATION (REM-061): decision payload contract needs boundary tests against docs/API_REFERENCE.md.
+# AUD-017/REM-050: the legal decision set is single-sourced in review_decisions.
 class DecisionIn(BaseModel):
     # The vocabulary is single-sourced in app.review_decisions (AUD-017/REM-050).
-    decision: str = Field(pattern="^(" + "|".join(REVIEW_DECISIONS) + ")$")
+    decision: str = Field(pattern="^(" + "|".join(LEGAL_REVIEW_DECISIONS) + ")$")
     rubric: RubricScores
     notes: str | None = Field(default=None, max_length=2000)
 
 
-# REFACTOR (REM-050): decision handling duplicated with evaluator.apply_review_outcome; extract a shared review-outcome service in v2.
+# REM-050: decision handling single-sourced with evaluator.apply_review_outcome
+# through review_decisions.REVIEW_DECISION_OUTCOMES (was a duplicated dict).
 @router.post("/review/items/{item_id}/decision")
 def record_decision(item_id: str, body: DecisionIn, request: Request, p: Principal = _decide_guard):
     """Record a reviewer decision and queue ledger application atomically.
@@ -441,7 +502,7 @@ def record_decision(item_id: str, body: DecisionIn, request: Request, p: Princip
                 text(
                     "SELECT ri.id, ri.status, ri.submission_id, ri.claimed_by, ri.reason, "
                     "sub.team_id, sub.kind, sub.challenge_version_id, "
-                    "st.status AS stage_status, st.results_published_at "
+                    "st.results_published_at "
                     "FROM app.review_items ri JOIN app.submissions sub ON sub.id = ri.submission_id "
                     "JOIN app.stages st ON st.id = sub.stage_id "
                     "WHERE ri.id = CAST(:i AS uuid) AND sub.tenant_id = CAST(:tid AS uuid) FOR UPDATE OF ri, st"
@@ -462,6 +523,21 @@ def record_decision(item_id: str, body: DecisionIn, request: Request, p: Princip
             )
         if row["status"] == "decided":
             raise ApiError("VALIDATION_ERROR", details={"decision": "Already decided."})
+        # Artifact submissions are scored exclusively by their repair-ticket
+        # plan (AUD-002): evaluation claims the planned units up front, so an
+        # unplanned_valid here would pay a synthetic severity-based award unit
+        # on top of the per-ticket plan (double-pay). The decision is refused
+        # before anything is recorded; legacy bug_report keeps unplanned_valid.
+        if body.decision == "unplanned_valid" and row["kind"] == "level_artifact":
+            raise ApiError(
+                "VALIDATION_ERROR",
+                details={
+                    "decision": (
+                        "unplanned_valid is not available for level artifact submissions; "
+                        "the stage's repair-ticket plan scores them."
+                    )
+                },
+            )
         owns_claim = row["status"] == "claimed" and row["claimed_by"] is not None and str(row["claimed_by"]) == p.id
         # REM-012: deciding requires the reviewer's own live claim. DEC-6 removed
         # the former admin override: organizers/admins are monitor-only on the
@@ -488,7 +564,7 @@ def record_decision(item_id: str, body: DecisionIn, request: Request, p: Princip
         # shared with evaluator.apply_review_outcome (AUD-017/REM-050, formerly duplicated).
         # unplanned_valid is terminal here (the evaluator scores it); needs_second_review requeues
         # the item as 'open' so a second reviewer can claim it.
-        sub_status = submission_status_for(body.decision)
+        sub_status = REVIEW_DECISION_OUTCOMES[body.decision].submission_status
         review_id = str(uuid7())
         s.execute(
             text(
@@ -523,7 +599,7 @@ def record_decision(item_id: str, body: DecisionIn, request: Request, p: Princip
             # without waiting for the async apply_review_outcome worker.
             s.execute(
                 text(
-                    "UPDATE app.review_items SET status=:decided "
+                    "UPDATE app.review_items SET status=:decided, claimed_by=NULL, claimed_at=NULL "
                     "WHERE submission_id = CAST(:sid AS uuid) AND status <> :decided"
                 ),
                 {"sid": str(row["submission_id"]), "decided": REVIEW_ITEM_DECIDED_STATUS},

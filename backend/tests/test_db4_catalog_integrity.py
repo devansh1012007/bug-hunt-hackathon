@@ -7,16 +7,16 @@ answers on 127.0.0.1:$PGPORT the whole module skips with an explicit reason;
 CI, which provisions PostgreSQL and applies the full chain before pytest
 starts, is the executor of record.
 
-FAIL-ON-PRE-FIX contract: these tests are written for the POST-0029 world
-(0029_db4_constraint_hardening.sql in the applied chain). On a pre-0029 chain the
+FAIL-ON-PRE-FIX contract: these tests are written for the POST-0030 world
+(0030_db4_constraint_hardening.sql in the applied chain). On a pre-0030 chain the
 catalog-presence, invalid-insert-matrix and bootstrap-listing tests FAIL —
 deliberately, never skip — so the first run that can go green is the
-orchestrator's post-integration run; a green suite before 0029 would be
+orchestrator's post-integration run; a green suite before 0030 would be
 meaningless evidence (PLAN section 7). Two exceptions that legitimately pass
 under both chains: the NULL-worker/NULL-lease validity test (nullability holds
 either way) and the self-contained upgrade probe (it builds its own throwaway
-database from the tree, so 0029 is always in ITS chain; observed pre-integration
-result on a 25-migration chain: 9 failed / 2 passed).
+database from the tree, so 0030 is always in ITS chain; observed pre-integration
+result on the 29-migration PR-side chain: 9 failed / 2 passed).
 
 The five hardening objects, whose exact names are shared with the migration
 (single source of truth, MIGRATION_RUNBOOK.md section 5):
@@ -30,7 +30,7 @@ The five hardening objects, whose exact names are shared with the migration
 plus the dropped redundant single-column index
 gt.ix_gt_gt_revisions_challenge_version_id (subsumed by the unique's leading
 column). The probe additionally proves scripts/migrate.sh fails closed over
-dirty pre-DB-4 data and forward-applies 0029 after repair.
+dirty pre-DB-4 data and forward-applies 0030 after repair.
 """
 
 from __future__ import annotations
@@ -54,10 +54,11 @@ MIGDIR = REPO_ROOT / "backend" / "migrations"
 PROBE_DB = "bughunt_upgrade_probe"
 PROBE_DSN = f"postgresql://pgadmin@127.0.0.1:{PGPORT}/{PROBE_DB}"
 # PLAN section 7 test 1b lexical cutoff: every migration file whose name sorts
-# before "0026_" belongs to the pre-DB-4 chain (robust to future files
-# sorting before this cutoff and before the hardening files 0026/0029).
-DB4_CUTOFF = "0026_"
-DB4_MIGRATION = "0029_db4_constraint_hardening.sql"
+# before "0030_" belongs to the pre-DB-4 chain (robust to future files
+# sorting before this cutoff and before the hardening files 0030/0031/0032).
+# On the merged chain the pre-DB-4 tip is origin/main's 0029_level_ticket_results.
+DB4_CUTOFF = "0030_"
+DB4_MIGRATION = "0030_db4_constraint_hardening.sql"
 MIGRATE_LOCK_KEY = "8675309"  # scripts/migrate.sh session advisory lock
 
 # Exact catalog definitions, rendered by PostgreSQL's pg_get_constraintdef /
@@ -230,7 +231,7 @@ def _assert_dropped_index(cur) -> None:
 
 
 def _assert_db4_catalog(cur) -> None:
-    """All five 0029 objects with exact definitions (MIGRATION_RUNBOOK section 5)."""
+    """All five 0030 objects with exact definitions (MIGRATION_RUNBOOK section 5)."""
     for conname in EXPECTED_CONSTRAINTS:
         _assert_constraint(cur, conname)
     _assert_queue_index(cur)
@@ -241,7 +242,7 @@ def _assert_db4_catalog(cur) -> None:
 
 
 def test_catalog_db4_constraints_present_with_exact_definitions(_pg):
-    """The four 0029 constraints exist with exact columns, referents and ON
+    """The four 0030 constraints exist with exact columns, referents and ON
     DELETE RESTRICT actions, on the tables they harden (SPEC section 9.1)."""
     with _pg.cursor() as cur:
         for conname in EXPECTED_CONSTRAINTS:
@@ -302,7 +303,7 @@ def _insert_matrix_parents(cur) -> dict[str, uuid.UUID]:
 
 def test_invalid_insert_matrix_orphan_gt_revision_rejected(_pg):
     """A gt_revisions row whose challenge_version_id points nowhere must raise
-    the FK violation (the orphan shape 0029's preflight refuses to harden)."""
+    the FK violation (the orphan shape 0030's preflight refuses to harden)."""
     with _pg.cursor() as cur:
         _insert_matrix_parents(cur)
         with pytest.raises(psycopg.errors.ForeignKeyViolation) as excinfo:
@@ -367,7 +368,7 @@ def test_invalid_insert_matrix_result_with_unknown_lease_rejected(_pg):
 def test_invalid_insert_matrix_null_worker_and_null_lease_rows_stay_valid(_pg):
     """Nullability is preserved: leases with worker_id NULL and results with
     lease_id NULL remain insertable (the lifecycle contract allows unassigned
-    leases and unleased results; 0029 hardens references, not nullability)."""
+    leases and unleased results; 0030 hardens references, not nullability)."""
     with _pg.cursor() as cur:
         parents = _insert_matrix_parents(cur)
         cur.execute(
@@ -415,7 +416,7 @@ def test_invalid_insert_matrix_referenced_worker_delete_is_blocked(_pg):
 
 
 def test_invalid_insert_matrix_referenced_parent_deletes_are_blocked(_pg):
-    """F-030: ON DELETE RESTRICT behavioral proof for the remaining 0029 FKs
+    """F-030: ON DELETE RESTRICT behavioral proof for the remaining 0030 FKs
     (with the worker leg re-proven in the same combined shape): deleting the
     REFERENCED parent row raises the FK violation and the parent survives it.
 
@@ -633,7 +634,7 @@ def _probe_filenames() -> list[str]:
 
 
 def _seed_dirty_probe_rows() -> None:
-    """The two 0029 preflight blockers: one orphan challenge_version_id row and
+    """The two 0030 preflight blockers: one orphan challenge_version_id row and
     one duplicate (challenge_version_id, revision_no) pair. The pair's shared
     version id also points nowhere, so the orphan check — which fires first —
     counts all three rows in its diagnostic."""
@@ -663,9 +664,9 @@ def _repair_dirty_probe_rows() -> int:
 
 
 @pytest.mark.timeout(300)
-def test_pre_db4_upgrade_probe_fails_closed_then_applies_0029(_test_db):
+def test_pre_db4_upgrade_probe_fails_closed_then_applies_0030(_test_db):
     """PLAN section 7 test 1b: upgrade a representative pre-DB-4 database to
-    0029 and prove the fail-closed contract end to end.
+    0030 and prove the fail-closed contract end to end.
 
     Runner privileges: this test creates and drops its own throwaway database
     (bughunt_upgrade_probe) and runs scripts/migrate.sh as the pgadmin owner
@@ -677,8 +678,8 @@ def test_pre_db4_upgrade_probe_fails_closed_then_applies_0029(_test_db):
     Lifecycle: throwaway DB -> apply the chain only up to the lexical cutoff
     (< the hardening file) with migrate.sh's per-file transactional semantics -> assert
     schema_migrations continuity -> seed one orphan + one duplicate pair ->
-    full-dir migrate.sh MUST fail closed on 0029's preflight with the RAISE
-    diagnostic in stderr -> repair the rows -> re-run migrate.sh applies 0029
+    full-dir migrate.sh MUST fail closed on 0030's preflight with the RAISE
+    diagnostic in stderr -> repair the rows -> re-run migrate.sh applies 0030
     -> the five DB-4 objects exist on the probe DB itself -> drop it (finally).
     """
     try:
@@ -692,43 +693,19 @@ def test_pre_db4_upgrade_probe_fails_closed_then_applies_0029(_test_db):
         assert failed.returncode != 0, "migrate.sh must fail closed over dirty pre-DB-4 rows"
         assert "applying " + DB4_MIGRATION in failed.stderr, "the hardening file itself was the failing file"
         assert "orphan challenge_version_id row(s) in gt.gt_revisions" in failed.stderr, (
-            f"0029's fail-closed preflight diagnostic missing from stderr: {failed.stderr}"
+            f"0030's fail-closed preflight diagnostic missing from stderr: {failed.stderr}"
         )
         assert _repair_dirty_probe_rows() == 3
         repaired = _run_migrate_sh()
         assert repaired.returncode == 0, f"migrate.sh must succeed after repair: {repaired.stderr}"
         applied = _probe_filenames()
-        assert DB4_MIGRATION in applied, "the 0029 hardening file must be applied by the re-run"
+        assert DB4_MIGRATION in applied, "the 0030 hardening file must be applied by the re-run"
         assert applied == [path.name for path in _migration_files()], "probe chain must equal the full tree"
         with psycopg.connect(PROBE_DSN) as conn:
             with conn.cursor() as cur:
                 _assert_db4_catalog(cur)
     finally:
         _drop_probe_db()
-
-
-def _apply_and_record(filename: str) -> None:
-    """Apply one migration file with migrate.sh's per-file transactional
-    semantics (advisory lock, BEGIN/COMMIT, registry row) and record it in
-    app.schema_migrations: the out-of-band leg of the F-015 drift simulation,
-    standing in for a drifted upgrade database that already applied the
-    level-ticket migration before the chain was completed."""
-    lines = [
-        f"SELECT pg_advisory_lock({MIGRATE_LOCK_KEY});",
-        "BEGIN;",
-        (MIGDIR / filename).read_text(),
-        f"INSERT INTO app.schema_migrations (filename) VALUES ('{filename}');",
-        "COMMIT;",
-        f"SELECT pg_advisory_unlock({MIGRATE_LOCK_KEY});",
-    ]
-    fd, script = tempfile.mkstemp(suffix=".sql")
-    try:
-        with os.fdopen(fd, "w") as tmp:
-            tmp.write("\n".join(lines) + "\n")
-        proc = _run_psql(PROBE_DB, ["-f", script])
-        assert proc.returncode == 0, f"{filename} failed to apply out of band: {proc.stderr}"
-    finally:
-        os.unlink(script)
 
 
 @pytest.mark.timeout(300)
@@ -740,22 +717,23 @@ def test_pre_db4_upgrade_probe_renormalizes_drifted_app_api_grants(_test_db):
     bughunt_upgrade_probe database, migrate.sh as the pgadmin owner role,
     cluster-level roles pre-created by the bootstrap).
 
-    Lifecycle: throwaway DB -> apply the pre-DB-4 cutoff chain (which already
-    includes 0024_app_api_grant_normalize, so the cutoff-era tables are
-    normalized) -> apply 0026 out of band and record it (the drifted database
-    has already applied the level-ticket migration; migrate.sh will skip it)
-    -> drift the grants the way the original GRANT-ALL era 0026 left them:
-    ALL PRIVILEGES on app.level_ticket_results to app_api, plus ALL on every
-    table in schema app (the drifted-upgrade-database shape) -> prove the
-    drift holds (app_api CAN TRUNCATE the table) -> run the full-chain
-    migrate.sh, which applies 0029 whose REVOKE TRUNCATE, REFERENCES, TRIGGER
-    must strip the excess even though 0026 never re-runs here -> app_api's
-    effective privileges on the table are DML-only by has_table_privilege ->
-    drop it (finally).
+    Lifecycle (merged chain): throwaway DB -> apply the pre-DB-4 cutoff chain,
+    which on this tree runs through origin/main's 0029_level_ticket_results.sql
+    and therefore already includes both 0024_app_api_grant_normalize and the
+    level-ticket migration itself (the drifted-upgrade-database shape: the
+    table exists, recorded, with its normalized-era grants) -> drift the grants
+    the way the original GRANT-ALL era file left them: ALL PRIVILEGES on
+    app.level_ticket_results to app_api, plus ALL on every table in schema app
+    -> prove the drift holds (app_api CAN TRUNCATE the table) -> run the
+    full-chain migrate.sh, which applies 0030_db4_constraint_hardening whose
+    REVOKE TRUNCATE, REFERENCES, TRIGGER must strip the excess even though the
+    level-ticket migration never re-runs here -> app_api's effective
+    privileges on the table are DML-only by has_table_privilege -> drop it
+    (finally).
 
     0024 is the fresh-chain normalizer (test_seed_reset_safety pins the end
     state on the shared test database); this probe pins the upgrade-path
-    half of the pair: 0029's belt-and-braces REVOKE firing over a real drift.
+    half of the pair: 0030's belt-and-braces REVOKE firing over a real drift.
     """
     table = "app.level_ticket_results"
     try:
@@ -763,7 +741,9 @@ def test_pre_db4_upgrade_probe_renormalizes_drifted_app_api_grants(_test_db):
         _create_probe_db()
         cutoff = _apply_cutoff_chain()
         assert "0024_app_api_grant_normalize.sql" in cutoff, "the cutoff chain must include the grant normalizer"
-        _apply_and_record("0026_level_ticket_results.sql")
+        assert "0029_level_ticket_results.sql" in cutoff, (
+            "the cutoff chain must already include the level-ticket migration (merged-chain tip)"
+        )
 
         drift = _run_psql(
             PROBE_DB,
@@ -786,7 +766,7 @@ def test_pre_db4_upgrade_probe_renormalizes_drifted_app_api_grants(_test_db):
         upgraded = _run_migrate_sh()
         assert upgraded.returncode == 0, f"migrate.sh must succeed over the drifted database: {upgraded.stderr}"
         applied = _probe_filenames()
-        assert DB4_MIGRATION in applied, "the 0029 hardening file (with the REVOKE) must be applied by the run"
+        assert DB4_MIGRATION in applied, "the 0030 hardening file (with the REVOKE) must be applied by the run"
         assert applied == [path.name for path in _migration_files()], "probe chain must equal the full tree"
 
         with psycopg.connect(PROBE_DSN) as conn:
@@ -798,7 +778,7 @@ def test_pre_db4_upgrade_probe_renormalizes_drifted_app_api_grants(_test_db):
                     cur.execute("SELECT has_table_privilege('app_api', %s, %s)", (table, excess))
                     assert cur.fetchone()[0] is False, (
                         f"app_api still holds the non-DML privilege {excess} after the full chain: "
-                        "0029's REVOKE did not re-normalize the drifted grants"
+                        "0030's REVOKE did not re-normalize the drifted grants"
                     )
     finally:
         _drop_probe_db()

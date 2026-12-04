@@ -12,13 +12,16 @@ Creates deterministic demo data that exercises every role and state:
 - a second challenge version "marina" ingested from ../challenge-app-option-b
   (the clean nginx + FastAPI + SQLite tree; its file list comes from
   challenge-app-option-b/PARTICIPANT_FILES.json through the same validation)
-- ground truth for option A seeded from organizer/gt-manifest.json (level
-  scoped, pattern-resolved locations, DAT-06 anchor hashes) plus the FLAG-1
+- ground truth for both options seeded from the generated manifests
+  (organizer/gt-manifest.json and organizer/gt-manifest-option-b.json: level
+  scoped, resolved 3-line locations, DAT-06 anchor hashes) plus the FLAG-1
   and side quest hashes from the packaging-time generated, untracked
   organizer manifests (organizer/flag-1-plaintext.json and
   organizer/sidequest-plaintext.json; flag plaintexts are never committed);
-  option B (Marina) has no planted defects yet (GT_BUGS_B = []) and shares
-  the 8 side quest flags
+  option B (Marina) mirrors option A's 22-unit catalog and shares the 8 side
+  quest flags (AUD-006 / DEC-2: both repository options are scoreable).
+  Participant trees: MARINA_CHALLENGE_DIR / MARINA_CHALLENGE_DIR_B override
+  the clean sources (e.g. with the generated injected trees)
 - rules document, announcements, admin-managed participants (no invitation tokens)
 
 Never run against a live deployment: known credentials are dev-only, and the
@@ -26,13 +29,25 @@ script refuses non-dev targets (a production ENVIRONMENT is a hard stop; a
 non-dev-looking database name can be allowed with ALLOW_DEV_SEED=1 for seeding
 or ALLOW_DEV_RESET=1 for --reset).
 
+REM-002 identity model (Wave 3, spec section 5.5): seeding is an explicit
+developer/CI operator workflow, never a runtime container process. The GT
+writes run on the ``gt_author`` identity (SELECT/INSERT/UPDATE on the five
+authoring tables, incl. gt_revisions — exactly what this script writes), the
+app writes on the app DSN, and the --reset cleanup (app TRUNCATEs, audit
+re-provisioning AND the gt DELETEs) on the privileged owner connection from
+DATABASE_URL_ADMIN: gt_author deliberately holds no DELETE and cannot see
+gt_test_cases, so a wholesale re-provision needs the owner. The roles are
+created by scripts/dev_db.sh / scripts/ci_bootstrap_db.sh, the single source
+of truth for grants.
+
 Usage: python seed.py [--reset]
 
 --reset wholesale re-provisions the database: the TRUNCATE statements (score
-ledger, workspace tables, execution plane) and the append-only audit.entries
-cleanup run on the privileged owner connection from DATABASE_URL_ADMIN
-(dev default: the pgadmin role of the local scripts/dev_db.sh cluster), never
-on the app_api runtime role, which holds no TRUNCATE (F-D-06/07, DB-5).
+ledger, workspace tables, execution plane), the gt ground-truth DELETEs and
+the append-only audit.entries cleanup run on the privileged owner connection
+from DATABASE_URL_ADMIN (dev default: the pgadmin role of the local
+scripts/dev_db.sh cluster), never on a runtime role, which holds no TRUNCATE
+or gt DELETE (F-D-06/07, DB-5; REM-002 Wave 3).
 """
 
 from __future__ import annotations
@@ -47,6 +62,7 @@ import sys
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 BACKEND = Path(__file__).resolve().parent
 REPO_ROOT = BACKEND.parent
@@ -56,21 +72,35 @@ def _resolve_challenge_dir() -> Path:
     override = os.environ.get("MARINA_CHALLENGE_DIR", "").strip()
     if not override:
         return REPO_ROOT / "challenge-app"
+    return _resolve_tree_override(override, "MARINA_CHALLENGE_DIR")
+
+
+def _resolve_challenge_dir_b() -> Path:
+    """Option B participant tree: the clean FastAPI source, or the generated
+    injected tree via MARINA_CHALLENGE_DIR_B (mirrors MARINA_CHALLENGE_DIR)."""
+    override = os.environ.get("MARINA_CHALLENGE_DIR_B", "").strip()
+    if not override:
+        return REPO_ROOT / "challenge-app-option-b"
+    return _resolve_tree_override(override, "MARINA_CHALLENGE_DIR_B")
+
+
+def _resolve_tree_override(override: str, env_name: str) -> Path:
     candidate = (REPO_ROOT / override).resolve() if not Path(override).is_absolute() else Path(override).resolve()
     if not candidate.is_relative_to(REPO_ROOT.resolve()) or not candidate.is_dir():
-        raise SystemExit(f"invalid MARINA_CHALLENGE_DIR: {override!r}")
+        raise SystemExit(f"invalid {env_name}: {override!r}")
     return candidate
 
 
 CHALLENGE_DIR = _resolve_challenge_dir()
-CHALLENGE_DIR_B = REPO_ROOT / "challenge-app-option-b"
+CHALLENGE_DIR_B = _resolve_challenge_dir_b()
 ORGANIZER_DIR = REPO_ROOT / "organizer"
 sys.path.insert(0, str(BACKEND))
 
 from app import security  # noqa: E402
 from app.audit import audit_write  # noqa: E402
 from app.config import settings  # noqa: E402
-from app.db import app_session, gt_session, uuid7  # noqa: E402
+from app.db import app_session, uuid7  # noqa: E402
+from app.db_gt import gt_session, init_gt_engine  # noqa: E402
 from app.flow import init_participant_flow  # noqa: E402
 from sqlalchemy import Engine, create_engine, text  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
@@ -124,23 +154,26 @@ PARTICIPANT_FILES_B = _load_participant_files(CHALLENGE_DIR_B)
 
 
 def _load_sidequest_flags() -> list[dict]:
-    """Side quest codes live in plaintext in organizer-restricted storage;
-    seed derives the runtime HMAC so verification matches whatever
-    JWT_SECRET the deployment runs under. organizer/sidequest-flags.json
-    keeps baked hashes plus a secret fingerprint for ops verification."""
+    """Side quest codes live in plaintext in untracked organizer-restricted
+    storage generated at packaging time; seed derives the runtime HMAC so
+    verification matches whatever JWT_SECRET the deployment runs under.
+    organizer/sidequest-flags.json keeps baked hashes plus a secret fingerprint
+    for ops verification."""
     path = ORGANIZER_DIR / "sidequest-flags.json"
     if not path.exists():
         raise SystemExit(
-            "organizer/sidequest-flags.json is missing; run python scripts/build_marina_challenge.py first"
+            "organizer/sidequest-flags.json is missing; run python scripts/build_marina_challenge.py --flags-only first"
         )
-    # Seeding derives the HMAC from plaintext at runtime (organizer-restricted
-    # storage), so side quest verification matches whatever JWT_SECRET the
-    # deployment runs under. organizer/sidequest-flags.json keeps the baked
-    # hashes plus a secret fingerprint for ops verification only.
+    # Seeding derives the HMAC from plaintext at runtime (untracked
+    # organizer-restricted storage produced by the packaging step), so side
+    # quest verification matches whatever JWT_SECRET the deployment runs
+    # under. organizer/sidequest-flags.json keeps the baked hashes plus a
+    # secret fingerprint for ops verification only.
     plaintext_path = ORGANIZER_DIR / "sidequest-plaintext.json"
     if not plaintext_path.exists():
         raise SystemExit(
-            "organizer/sidequest-plaintext.json is missing; run python scripts/build_marina_challenge.py first"
+            "organizer/sidequest-plaintext.json is missing; "
+            "run python scripts/build_marina_challenge.py --flags-only first"
         )
     data = json.loads(plaintext_path.read_text())
     return [
@@ -240,16 +273,18 @@ STAGE_CONFIG = {
 
 
 # (code, file, line pattern, title, severity, category, points, root_cause_group, explanation, aliases, locations+)
-def _load_manifest_bugs() -> list[dict]:
-    """Option A ground truth from the generated manifest (RESTRICTED storage).
+def _load_manifest_bugs(manifest_path: Path | None = None) -> list[dict]:
+    """Ground truth from a generated manifest (RESTRICTED storage).
 
     Each entry carries level, resolved 3-line locations with DAT-06 anchor
     hashes, aliases and points; produced by scripts/build_marina_challenge.py
-    so the seeded truth cannot drift from the shipped challenge-app tree."""
-    manifest = ORGANIZER_DIR / "gt-manifest.json"
-    if not manifest.exists():
-        raise SystemExit("organizer/gt-manifest.json is missing; run python scripts/build_marina_challenge.py first")
-    data = json.loads(manifest.read_text())
+    so the seeded truth cannot drift from the shipped participant tree."""
+    path = manifest_path if manifest_path is not None else ORGANIZER_DIR / "gt-manifest.json"
+    if not path.exists():
+        raise SystemExit(
+            f"{path.relative_to(REPO_ROOT)} is missing; run python scripts/build_marina_challenge.py first"
+        )
+    data = json.loads(path.read_text())
     bugs = []
     for b in data["bugs"]:
         bugs.append(
@@ -294,41 +329,6 @@ def _level3_workspace_brief() -> str:
     return brief.read_text(encoding="utf-8")
 
 
-def _load_sidequest_flags() -> list[dict]:
-    """Side quest codes live in plaintext in untracked organizer-restricted
-    storage generated at packaging time; seed derives the runtime HMAC so
-    verification matches whatever JWT_SECRET the deployment runs under.
-    organizer/sidequest-flags.json keeps baked hashes plus a secret fingerprint
-    for ops verification."""
-    path = ORGANIZER_DIR / "sidequest-flags.json"
-    if not path.exists():
-        raise SystemExit(
-            "organizer/sidequest-flags.json is missing; run python scripts/build_marina_challenge.py --flags-only first"
-        )
-    # Seeding derives the HMAC from plaintext at runtime (untracked
-    # organizer-restricted storage produced by the packaging step), so side
-    # quest verification matches whatever JWT_SECRET the deployment runs
-    # under. organizer/sidequest-flags.json keeps the baked hashes plus a
-    # secret fingerprint for ops verification only.
-    plaintext_path = ORGANIZER_DIR / "sidequest-plaintext.json"
-    if not plaintext_path.exists():
-        raise SystemExit(
-            "organizer/sidequest-plaintext.json is missing; "
-            "run python scripts/build_marina_challenge.py --flags-only first"
-        )
-    data = json.loads(plaintext_path.read_text())
-    return [
-        {
-            "flag_key": f["flag_key"],
-            "plaintext": f["plaintext"],
-            "points": int(f["points"]),
-            "max_awards": int(f["max_awards"]),
-            "position_label": f["position_label"],
-        }
-        for f in data["flags"]
-    ]
-
-
 def _load_flag1() -> tuple[str, str, int, int, str]:
     """FLAG-1 (admin corner, broken access control) is generated at packaging
     time into the untracked organizer-only manifest; it is never hardcoded
@@ -359,9 +359,16 @@ GT_BUGS = _load_manifest_bugs()
 # flags. The old FLAG-2 artifact (a base64 token inside a participant file) is
 # banned by the leakage rules for the generated tree, so it does not ship.
 GT_FLAGS = [_load_flag1()]
+
+# Option B flags: the eight side quest flags (SQ-1..SQ-5 pack plus SQ-6..SQ-8
+# audit routes) are shared with Option A so both variants verify side quest
+# submissions. FLAG-1 stays an Option A unit: its position label names the
+# Option A admin overview surface, and the flag catalog is unchanged.
 SIDEQUEST_FLAGS = _load_sidequest_flags()
 
 # Repair set R (expansion spec 6.1): the tickets Level 3 and Level 4 score.
+# Both options plant the same 22 units under the same ticket ids, so one
+# repair set serves both challenge versions.
 REPAIR_SET_TICKETS = (
     "P1-01",
     "P1-04",
@@ -376,10 +383,10 @@ REPAIR_SET_TICKETS = (
 )
 
 
-def _level_max_points(level_no: int) -> int:
+def _catalog_level_points(bugs: list[dict], level_no: int) -> int:
     if level_no in (1, 2):
-        return sum(b["points"] for b in GT_BUGS if b["level"] == level_no)
-    ticket_points = {b["ticket"]: b["points"] for b in GT_BUGS}
+        return sum(b["points"] for b in bugs if b["level"] == level_no)
+    ticket_points = {b["ticket"]: b["points"] for b in bugs}
     return sum(ticket_points[t] for t in REPAIR_SET_TICKETS)
 
 
@@ -396,17 +403,33 @@ def _repair_ticket_points() -> dict[str, int]:
     return {t: ticket_points[t] for t in REPAIR_SET_TICKETS}
 
 
-# Option B (Marina) ground truth. This tree has no planted defects yet
-# (GT_BUGS_B = []), while sharing the eight side quest flags (SQ-1..SQ-5 pack
-# plus SQ-6..SQ-8 audit routes) so both variants verify side quest submissions.
-# Keep the legacy tuple shapes documented here so a future bug-planting pass
-# can populate GT_BUGS_B without changing _bug_to_dict or _seed_ground_truth:
-#   bug tuple  = (code, filename, pattern, title, severity, category, points,
-#                 root_cause_group, explanation, aliases, extra_locations)
-#   flag tuple = (flag_key, plaintext, points, max_awards, note)
-# Pattern anchors are resolved against this tree at seed time; a miss is a
-# hard failure, never a silent skip (see _seed_ground_truth).
-GT_BUGS_B = []
+def _level_max_points(level_no: int) -> int:
+    """Stage ceiling for the shared level stages.
+
+    Both options carry the same award-unit catalog (22 units, identical
+    points, levels and repair tickets), so one ceiling serves both; the seed
+    asserts that rather than assuming it (AUD-006 / DEC-2)."""
+    option_b = _catalog_level_points(GT_BUGS_B, level_no)
+    option_a = _catalog_level_points(GT_BUGS, level_no)
+    if option_b != option_a:
+        raise SystemExit(
+            "option A and option B level ceilings disagree "
+            f"(level {level_no}: A={option_a}, B={option_b}); "
+            "regenerate organizer/gt-manifest-option-b.json from scripts/challenge_content_option_b.py"
+        )
+    return option_a
+
+
+# Option B (Marina) ground truth: the planted FastAPI catalog, generated by
+# scripts/challenge_content_option_b.py into organizer/gt-manifest-option-b.json
+# with the same bugs[] shape Option A uses (AUD-006 / DEC-2: both repository
+# options are scoreable). Each unit mirrors Option A's code, ticket, level,
+# points, category, aliases and anchor locations, translated to the Option B
+# tree; pattern anchors were resolved against the generated
+# challenge-app-option-b-injected tree at build time, so seeding never takes
+# the legacy tuple path. GT_FLAGS_B shares the eight side quest flags with
+# Option A (see SIDEQUEST_FLAGS above).
+GT_BUGS_B = _load_manifest_bugs(ORGANIZER_DIR / "gt-manifest-option-b.json")
 
 GT_FLAGS_B = list(SIDEQUEST_FLAGS)
 
@@ -445,7 +468,7 @@ LEVEL_EXPLAIN_MD = {
 }
 LEVEL_WINDOWS = {1: ("active", -30, 60), 2: ("armed", 15, 45), 3: ("draft", None, None), 4: ("draft", None, None)}
 
-RULES_MD = """# Fall Back - Competition Rules (v1, draft for organizer review)
+RULES_MD = """# Fall Back - Competition Rules
 
 ## 1. Participation
 - Teams of 4-5 participants, registered by the Software Development Club, VIT Bhopal University.
@@ -454,10 +477,17 @@ RULES_MD = """# Fall Back - Competition Rules (v1, draft for organizer review)
 
 ## 2. Main task
 - Every team receives the same preconfigured full-stack application with
-  intentionally planted defects. Inspect it, reproduce failures, fix them, and
-  submit structured bug reports through the platform before the deadline.
-- Reports need a target file, a line range (max 25 lines), a category, a title,
-  and an explanation. Evidence is required for borderline matches.
+  intentionally planted defects. The competition runs as four levels, in order:
+  Level 1: Find the Bugs, Level 2: Trace the Cross-File Defect, Level 3: Repair
+  and Side Quest, Level 4: Tests and Documentation. There is no backtracking.
+- The team lead locks one of the two repository options (A or B) before Level 1.
+- A level opens for a participant only when every teammate has submitted (or been
+  auto-submitted) the previous level.
+- Level 1 and Level 2 reports need a target file, a line range (max 25 lines), a
+  category, a title, and an explanation; Level 2 locations are ordered. Evidence
+  is required for borderline matches.
+- Level 3 and Level 4 accept a fix artifact (.zip, .diff, .patch); the platform
+  stores and inspects it and never executes participant code.
 
 ## 3. Scoring (provisional, frozen before the event)
 - Main score: functional tests 50%, code review 30%, evidence/report quality 20%.
@@ -485,8 +515,6 @@ RULES_MD = """# Fall Back - Competition Rules (v1, draft for organizer review)
 - Found a vulnerability in the platform itself? Report it privately to the
   organizers immediately. Good-faith reports are welcomed and will not be
   penalized.
-
-Version 1 - draft prepared for organizer/legal review before publication.
 """
 
 
@@ -504,9 +532,68 @@ def anchor_hash(path: Path, lineno: int) -> str:
     return hashlib.sha256(window.encode()).hexdigest()
 
 
-def _target_db_name() -> str:
-    """Database name from the app connection URL, without query parameters."""
-    name = (settings.database_url_app.rsplit("/", 1)[-1] or "").lower()
+def _gt_anchor_alignment(base_dir: Path, bugs: list) -> tuple[int, int]:
+    """Re-validate manifest GT primary anchors against the tree about to be served.
+
+    Manifest bugs carry pre-resolved 3-line locations whose anchor hashes were
+    resolved against the generated injected tree at build time: the hash covers
+    the stored [line_start, line_end] window, centered on the defective line.
+    This recomputes each primary anchor hash against the participant tree
+    seeding is about to ingest, so a clean-source tree (the default when
+    MARINA_CHALLENGE_DIR / MARINA_CHALLENGE_DIR_B are unset) is detected instead
+    of silently scoring participants against coordinates for files they never
+    see. Returns (matched, checked); only primary anchors with a resolved line
+    range and hash are checked.
+    """
+    matched = checked = 0
+    for bug in bugs:
+        for loc in bug["locations"]:
+            if not loc.get("primary") or loc.get("line_start") is None or not loc.get("anchor_hash"):
+                continue
+            checked += 1
+            path = base_dir / loc["file_path"]
+            if not path.is_file():
+                continue
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()
+            except (OSError, UnicodeDecodeError):
+                continue
+            # Same 3-line window anchor_hash() hashes, expressed through the
+            # stored range (line_start is the defective line minus one).
+            window = "\n".join(lines[max(0, int(loc["line_start"]) - 1) : int(loc["line_end"])])
+            if hashlib.sha256(window.encode()).hexdigest() == loc["anchor_hash"]:
+                matched += 1
+    return matched, checked
+
+
+def _warn_on_unplanted_challenge_trees() -> None:
+    """Warn when a served participant tree does not carry the planted defects.
+
+    The GT manifests describe the generated injected trees. Seeding with the
+    clean sources (default env) gives participants a defect-free app while the
+    GT coordinates reference injected-tree lines, so a live event would have
+    nothing to find. The warning never blocks seeding: dev/test profiles
+    legitimately seed clean trees.
+    """
+    for label, base_dir, bugs in (
+        ("option A", CHALLENGE_DIR, GT_BUGS),
+        ("option B", CHALLENGE_DIR_B, GT_BUGS_B),
+    ):
+        matched, checked = _gt_anchor_alignment(base_dir, bugs)
+        if checked and matched < checked:
+            print(
+                f"WARNING: {label}: only {matched}/{checked} ground-truth anchors resolve in the served "
+                f"participant tree ({base_dir.name}); it does not carry the planted defects. For a live "
+                "event, point MARINA_CHALLENGE_DIR / MARINA_CHALLENGE_DIR_B at the generated injected "
+                "trees so participants hunt the defects the GT coordinates describe (dev/test seeding of "
+                "the clean sources is fine)."
+            )
+
+
+def _target_db_name(app_url: str | None = None) -> str:
+    """Database name from the effective app connection URL, without query parameters."""
+    url = app_url or settings.database_url_app
+    name = (url.rsplit("/", 1)[-1] or "").lower()
     return name.split("?")[0]
 
 
@@ -524,16 +611,16 @@ def _is_dev_environment() -> bool:
     return settings.environment.strip().lower() != "production"
 
 
-def _is_dev_reset_target() -> bool:
+def _is_dev_reset_target(app_url: str | None = None) -> bool:
     """F-D-06/07: refuse a destructive reset on a production-looking database."""
     if not _is_dev_environment():
         return False
     if os.environ.get("ALLOW_DEV_RESET") == "1":
         return True
-    return _is_dev_db_name(_target_db_name())
+    return _is_dev_db_name(_target_db_name(app_url))
 
 
-def _is_dev_seed_target() -> bool:
+def _is_dev_seed_target(app_url: str | None = None) -> bool:
     """DB-5: plain seeding also refuses production targets.
 
     The seed writes known dev-only credentials, so it needs the same guard as
@@ -544,28 +631,67 @@ def _is_dev_seed_target() -> bool:
         return False
     if os.environ.get("ALLOW_DEV_SEED") == "1" or os.environ.get("ALLOW_DEV_RESET") == "1":
         return True
-    return _is_dev_db_name(_target_db_name())
+    return _is_dev_db_name(_target_db_name(app_url))
+
+
+# REM-002 Wave 1: the gt and privileged-admin URLs are no longer shared
+# Settings fields. Resolution order for both: explicit ``main()`` parameter >
+# environment (DATABASE_URL_GT / DATABASE_URL_ADMIN, the operator path) >
+# derivation from the effective app URL (same cluster, same database, with
+# the dev seed credentials from scripts/dev_db.sh). The derivation keeps a
+# bare `python seed.py` and in-process test reseeds working exactly as the
+# pre-split defaults did, while never embedding a second hardcoded host.
+# REM-002 Wave 3 identity note: the derived GT credential is the GT-AUTHORING
+# role (SELECT/INSERT/UPDATE on the five authoring tables incl. gt_revisions,
+# which only this operator workflow writes at the GT layer). The legacy
+# gt_admin still works when passed explicitly via DATABASE_URL_GT (frozen
+# until the Wave 5 revocation).
+_SEED_GT_USERINFO = "gt_author:gt_author_dev"
+_SEED_ADMIN_USERINFO = "pgadmin"
+
+
+def _derive_url(app_url: str, userinfo: str) -> str:
+    """Same cluster/database as the app URL, different credentials."""
+    parts = urlsplit(app_url)
+    host = parts.hostname or "127.0.0.1"
+    netloc = f"{userinfo}@{host}" + (f":{parts.port}" if parts.port else "")
+    return urlunsplit(parts._replace(netloc=netloc))
+
+
+def _effective_urls(
+    app_url: str | None = None, gt_url: str | None = None, admin_url: str | None = None
+) -> tuple[str, str, str]:
+    """Resolve the effective (app, gt, admin) URLs: explicit param > env > derived."""
+    app = app_url or settings.database_url_app
+    gt = gt_url or os.environ.get("DATABASE_URL_GT") or _derive_url(app, _SEED_GT_USERINFO)
+    admin = admin_url or os.environ.get("DATABASE_URL_ADMIN") or _derive_url(app, _SEED_ADMIN_USERINFO)
+    return app, gt, admin
 
 
 # F-D-06/07 (DB-5): privileged (database-owner) engine, materialized lazily and
 # used ONLY by the --reset path. The runtime API/worker processes never import
-# it; keeping the engine here (not in app/db.py) keeps the owner credential out
-# of every runtime module.
+# it; keeping the engine here (not in app/db.py or app/db_gt.py) keeps the
+# owner credential out of every runtime module.
 _admin_engine: Engine | None = None
+_admin_engine_url: str | None = None
 _admin_session_factory = None
 
 
 @contextmanager
-def _admin_session():
+def _admin_session(admin_url: str | None = None):
     """Yield a session on the privileged owner connection (DATABASE_URL_ADMIN).
 
     --reset uses this for the TRUNCATE statements and the append-only audit
     cleanup: the app_api role must not hold TRUNCATE (F-D-06/07), and no
-    runtime role may DELETE from audit.entries.
+    runtime role may DELETE from audit.entries. The URL comes from the
+    explicit ``admin_url`` parameter (tests/scripts) or the env/default
+    resolution in ``_effective_urls``.
     """
-    global _admin_engine, _admin_session_factory
-    if _admin_engine is None:
-        _admin_engine = create_engine(settings.database_url_admin, pool_pre_ping=True)
+    global _admin_engine, _admin_engine_url, _admin_session_factory
+    url = admin_url or _effective_urls()[2]
+    if _admin_engine is None or _admin_engine_url != url:
+        _admin_engine = create_engine(url, pool_pre_ping=True)
+        _admin_engine_url = url
         _admin_session_factory = sessionmaker(bind=_admin_engine, expire_on_commit=False, autoflush=False)
     s = _admin_session_factory()
     try:
@@ -578,16 +704,32 @@ def _admin_session():
         s.close()
 
 
-def main(reset: bool) -> None:
+def main(
+    reset: bool = False,
+    *,
+    app_url: str | None = None,
+    gt_url: str | None = None,
+    admin_url: str | None = None,
+) -> None:
+    """Seed demo data. Explicit URL params override the environment; the
+    environment remains the default for operators (REM-002 Wave 1: the test
+    suite seeds with explicit params so the pytest process never carries GT
+    env vars). Seeding semantics are unchanged.
+    """
     # DB-5: seed.py writes known dev-only demo credentials, so both entry
     # points refuse production-looking targets. The reset guard runs first so
     # a --reset refusal names the reset flag.
-    if reset and not _is_dev_reset_target():
+    if reset and not _is_dev_reset_target(app_url):
         raise SystemExit("refusing to reset: target is not a dev/test database (set ALLOW_DEV_RESET=1 to override)")
-    if not _is_dev_seed_target():
+    if not _is_dev_seed_target(app_url):
         raise SystemExit("refusing to seed: target is not a dev/test database (set ALLOW_DEV_SEED=1 to override)")
+    # REM-002 Wave 1: the gt engine is initialized EXPLICITLY for this
+    # process (application_name=bughunt-seed) from the effective gt URL —
+    # no ambient lazy engine anymore.
+    _, effective_gt_url, effective_admin_url = _effective_urls(app_url, gt_url, admin_url)
+    init_gt_engine(effective_gt_url, "bughunt-seed")
     if reset:
-        with _admin_session() as s:
+        with _admin_session(effective_admin_url) as s:
             # Migration 0023 rejects TRUNCATE on the score ledger for every
             # session, including the owner, so the reset bypasses it
             # explicitly. session_replication_role is a superuser-only
@@ -635,27 +777,34 @@ def main(reset: bool) -> None:
                 # The explicit ledger truncation keeps the intent visible even
                 # though the CASCADE above usually already includes it.
                 "TRUNCATE app.score_ledger_entries RESTART IDENTITY CASCADE",
-            ):
-                s.execute(text(stmt))
-        # The reset now spans three transactions (privileged TRUNCATEs above,
-        # gt DELETEs here, app DELETEs below) instead of one: the privileged
-        # statements must not run on the runtime roles, and the roles cannot
-        # share a transaction. A crash mid-reset leaves a partially cleared
-        # dev database; recovery is simply running --reset again.
-        # DB-4 (migration 0027): gt.gt_revisions now carries an ON DELETE
-        # RESTRICT FK to app.challenge_versions, so the gt rows must clear
-        # BEFORE the app rows they reference. Deleting gt first is also safe
-        # in the other direction: no app table carries an FK into gt.*.
-        with gt_session() as g:
-            for stmt in (
+                # REM-002 Wave 3: the gt ground-truth DELETEs run on THIS
+                # privileged owner connection, not on the gt_author session
+                # below — the authoring role deliberately holds no DELETE and
+                # cannot see gt_test_cases at all (DB_ROLE_MATRIX.md), so a
+                # wholesale re-provision needs the owner. Children before
+                # parents (FKs: aliases/locations/test_cases -> gt_bugs).
                 "DELETE FROM gt.gt_aliases",
                 "DELETE FROM gt.gt_locations",
                 "DELETE FROM gt.gt_test_cases",
+                "DELETE FROM gt.gt_bugs",
                 "DELETE FROM gt.gt_flags",
                 "DELETE FROM gt.gt_revisions",
-                "DELETE FROM gt.gt_bugs",
             ):
-                g.execute(text(stmt))
+                s.execute(text(stmt))
+        # The reset now spans two transactions (privileged TRUNCATEs + gt
+        # DELETEs above, then the app DELETEs here) instead of three: the
+        # privileged statements must not run on the runtime roles, and the
+        # roles cannot share a transaction. The gt re-inserts below run on the
+        # gt_author session (its actual write set). A crash mid-reset leaves a
+        # partially cleared dev database; recovery is simply running --reset
+        # again.
+        # DB-4 (migration 0030, constraint hardening): gt.gt_revisions carries
+        # an ON DELETE RESTRICT FK to app.challenge_versions, so the gt rows
+        # MUST clear before the app rows they reference — which this order
+        # guarantees, because the privileged gt DELETEs commit in the first
+        # transaction while app.challenge_versions is deleted in the second.
+        # Deleting gt first is also safe in the other direction: no app table
+        # carries an FK into gt.*.
         with app_session() as s:
             for stmt in (
                 "DELETE FROM app.execution_workers",
@@ -680,6 +829,7 @@ def main(reset: bool) -> None:
                 "DELETE FROM app.review_items",
                 "DELETE FROM app.disputes",
                 "DELETE FROM app.submission_flag_results",
+                "DELETE FROM app.submission_ticket_results",
                 "DELETE FROM app.submission_scores",
                 "DELETE FROM app.runner_evaluations",
                 "DELETE FROM app.submissions",
@@ -711,6 +861,9 @@ def main(reset: bool) -> None:
                 "DELETE FROM app.tenants",
             ):
                 s.execute(text(stmt))
+        # (the gt DELETEs already ran on the privileged owner connection in
+        # the first reset transaction above — REM-002 Wave 3: gt_author holds
+        # no DELETE, so this gt_session block only ever INSERTs below)
         print("existing data cleared")
 
     now = datetime.now(UTC)
@@ -764,27 +917,47 @@ def main(reset: bool) -> None:
             ),
             {"i": str(uuid7()), "e": event_id, "b": RULES_MD, "h": hashlib.sha256(RULES_MD.encode()).hexdigest()},
         )
-        for key, label, owner in [
-            ("load_test_50", "Load test at the approved cap passes thresholds", "infrastructure lead"),
-            ("gt_isolation", "app_api cannot read gt (tested with the real role)", "application lead"),
+        # Readiness items (REM-002 Wave 5): every item seeds state='unchecked'
+        # (the column default) — gt_process_split deliberately so. It is an
+        # EVIDENCE-DERIVED item, not an operator attestation (SPEC section 8):
+        # the note names the command whose report is the only acceptable
+        # evidence. The pre-existing readiness PUT endpoint permits manual
+        # state changes by framework design (admin.py, staff-owned); the
+        # derivation policy for THIS item is documented in its note and in
+        # docs/implementation/REM-002/OPERATIONS.md.
+        for key, label, owner, note in [
+            ("load_test_50", "Load test at the approved cap passes thresholds", "infrastructure lead", None),
+            ("gt_isolation", "app_api cannot read gt (tested with the real role)", "application lead", None),
             (
                 "gt_process_split",
-                "Evaluator split complete: the participant API deployment holds no GT credential "
-                "and boots without the EVALUATOR_SPLIT acknowledgment (REM-002)",
+                "GT process split verified by evidence: run scripts/verify_split.py in the deployment "
+                "environment — participant API holds no GT credential and no EVALUATOR_SPLIT bypass (REM-002)",
                 "application lead",
+                "DERIVED ITEM (REM-002 SPEC section 8): requires evidence, not operator attestation. "
+                "Run `python3 scripts/verify_split.py` FROM THE DEPLOYMENT ENVIRONMENT (PGHOST/PGPORT/"
+                "PGDATABASE + per-role passwords exported): every check must PASS and the DB role-matrix "
+                "check may not SKIP. Attach the generated docs/implementation/REM-002/EVIDENCE.md before "
+                "checking this item; it must remain unchecked while any check FAILs or SKIPs. The manual "
+                "readiness state endpoint exists by pre-existing framework design — policy forbids using "
+                "it to mark this item checked without attached verify_split evidence.",
             ),
-            ("backup_restore", "Backup/restore rehearsal completed and measured", "infrastructure lead"),
-            ("pen_test", "Security review completed; high/critical closed", "application lead"),
-            ("challenge_audit", "Two independent reviewers certified the challenge (unplanned defects)", "review lead"),
-            ("dry_run", "Full dry run with real users on the venue network", "event lead"),
-            ("rules_published", "Rules, privacy notice and consent flows published", "organizer"),
-            ("runbooks", "Event-day runbook rehearsed; roles assigned", "event lead"),
+            ("backup_restore", "Backup/restore rehearsal completed and measured", "infrastructure lead", None),
+            ("pen_test", "Security review completed; high/critical closed", "application lead", None),
+            (
+                "challenge_audit",
+                "Two independent reviewers certified the challenge (unplanned defects)",
+                "review lead",
+                None,
+            ),
+            ("dry_run", "Full dry run with real users on the venue network", "event lead", None),
+            ("rules_published", "Rules, privacy notice and consent flows published", "organizer", None),
+            ("runbooks", "Event-day runbook rehearsed; roles assigned", "event lead", None),
         ]:
             s.execute(
                 text(
-                    "INSERT INTO app.readiness_items (id, event_id, key, label, owner) VALUES (CAST(:i AS uuid), CAST(:e AS uuid), :k, :l, :o)"
+                    "INSERT INTO app.readiness_items (id, event_id, key, label, owner, note) VALUES (CAST(:i AS uuid), CAST(:e AS uuid), :k, :l, :o, :n)"
                 ),
-                {"i": str(uuid7()), "e": event_id, "k": key, "l": label, "o": owner},
+                {"i": str(uuid7()), "e": event_id, "k": key, "l": label, "o": owner, "n": note},
             )
 
         stage_id = str(uuid7())
@@ -832,7 +1005,8 @@ def main(reset: bool) -> None:
         )
 
         # --- four-level flow: repo options and level stages -----------------------
-        # Option B challenge version (Marina clean source), development-only.
+        # Option B challenge version (Marina FastAPI tree; clean source by
+        # default, or the generated injected tree via MARINA_CHALLENGE_DIR_B).
         challenge_b_id = str(uuid7())
         instructions_b = Path(CHALLENGE_DIR_B / "README.md").read_text()
         s.execute(
@@ -999,6 +1173,7 @@ def main(reset: bool) -> None:
             details={"users": len(users), "teams": len(teams)},
         )
 
+    _warn_on_unplanted_challenge_trees()
     with gt_session() as g:
         _seed_ground_truth(g, challenge_id, CHALLENGE_DIR, GT_BUGS, list(GT_FLAGS) + list(SIDEQUEST_FLAGS))
         _seed_ground_truth(g, challenge_b_id, CHALLENGE_DIR_B, GT_BUGS_B, GT_FLAGS_B)
@@ -1020,15 +1195,16 @@ def main(reset: bool) -> None:
         )
         g.execute(
             text(
-                "INSERT INTO gt.gt_revisions (id, challenge_version_id, revision_no, reason, payload) VALUES (CAST(:i AS uuid), CAST(:c AS uuid), 1, 'initial seed (clean option B)', CAST(:p AS jsonb))"
+                "INSERT INTO gt.gt_revisions (id, challenge_version_id, revision_no, reason, payload) VALUES (CAST(:i AS uuid), CAST(:c AS uuid), 1, 'initial seed (option B)', CAST(:p AS jsonb))"
             ),
             {
                 "i": str(uuid7()),
                 "c": challenge_b_id,
                 "p": json.dumps(
                     {
-                        "bugs": [b[0] for b in GT_BUGS_B],
+                        "bugs": [b["code"] for b in GT_BUGS_B],
                         "flags": [f["flag_key"] if isinstance(f, dict) else f[0] for f in GT_FLAGS_B],
+                        "levels": sorted({int(b["level"]) for b in GT_BUGS_B}),
                     }
                 ),
             },
@@ -1036,12 +1212,14 @@ def main(reset: bool) -> None:
 
     print("seed complete:")
     print(f"  event fall-back-2026, stage {stage_id[:8]}, challenge marina ({len(PARTICIPANT_FILES)} files)")
-    print(f"  option B clean source marina ({len(PARTICIPANT_FILES_B)} files), four level stages (synthetic windows)")
+    print(
+        f"  option B marina ({len(PARTICIPANT_FILES_B)} files from {CHALLENGE_DIR_B.name}), four level stages (synthetic windows)"
+    )
     option_a_points = sum(b["points"] for b in GT_BUGS)
     print(
         f"  ground truth: option A {len(GT_BUGS)} level-scoped bugs ({option_a_points} pts, "
         f"max_points L1={_level_max_points(1)} L2={_level_max_points(2)} L3={_level_max_points(3)} L4={_level_max_points(4)}), "
-        f"option B clean source: {len(GT_BUGS_B)} planted bugs ({sum(b[6] for b in GT_BUGS_B)} pts), "
+        f"option B: {len(GT_BUGS_B)} planted bugs ({sum(b['points'] for b in GT_BUGS_B)} pts), "
         f"{len(GT_FLAGS) + len(SIDEQUEST_FLAGS)} flags for option A (incl. {len(SIDEQUEST_FLAGS)} side quests), "
         f"{len(GT_FLAGS_B)} flags for option B"
     )
@@ -1147,7 +1325,7 @@ def _seed_ground_truth(gt_session_, challenge_id: str, base_dir: Path, bugs: lis
         gt_session_.execute(
             text(
                 "INSERT INTO gt.gt_bugs (id, challenge_version_id, code, title, severity, category, points, "
-                "root_cause_group, explanation, level) VALUES (CAST(:i AS uuid), CAST(:c AS uuid), :code, :t, :sev, :cat, :pts, :rcg, :expl, :lvl)"
+                "root_cause_group, explanation, level, ticket) VALUES (CAST(:i AS uuid), CAST(:c AS uuid), :code, :t, :sev, :cat, :pts, :rcg, :expl, :lvl, :ticket)"
             ),
             {
                 "i": bug_id,
@@ -1160,6 +1338,9 @@ def _seed_ground_truth(gt_session_, challenge_id: str, base_dir: Path, bugs: lis
                 "rcg": bug["root_cause_group"],
                 "expl": bug["explanation"],
                 "lvl": bug.get("level"),
+                # Manifest bugs carry the repair-set ticket id that Levels 3/4
+                # score (expansion spec 6.1); legacy tuple fixtures have none.
+                "ticket": bug.get("ticket"),
             },
         )
         for loc in bug["locations"]:

@@ -72,7 +72,13 @@ def test_router_decision_pattern_is_built_from_the_shared_vocabulary():
     """record_decision accepts exactly the decisions the mapping knows."""
     from app.routers.review import DecisionIn
 
-    assert DecisionIn.model_fields["decision"].metadata[0].pattern == EXPECTED_PATTERN
+    # PDF-NIT-23: scan the WHOLE metadata list instead of indexing [0] -
+    # pydantic stacks validators (Annotated order, extra constraints) there,
+    # and a decorator-order change must not break the pin. The field is
+    # wrong the moment NO entry carries the shared-vocabulary pattern.
+    metadata = DecisionIn.model_fields["decision"].metadata
+    assert metadata, "the decision field must carry its pattern constraint"
+    assert any(getattr(m, "pattern", None) == EXPECTED_PATTERN for m in metadata), metadata
 
 
 # --- AUD-017 import boundary ---------------------------------------------------
@@ -105,25 +111,30 @@ def _imports_of(module_path: Path) -> set[str]:
 
 
 def test_relative_import_resolution_understands_packages():
-    """Guard the guard: the resolver maps app/main.py's `from .routers import ...`
-    to app.routers, so a regression here cannot make the boundary test vacuous."""
-    imports = _imports_of(APP_DIR / "main.py")
+    """Guard the guard: the resolver maps the composition root's
+    `from .routers import ...` (app/staff_app.py under the REM-002 split; the
+    single-app app/main.py shim was deleted in Wave 4) to app.routers, so a
+    regression here cannot make the boundary test vacuous."""
+    imports = _imports_of(APP_DIR / "staff_app.py")
     assert any(imp == "app.routers" or imp.startswith("app.routers.") for imp in imports)
 
 
 def test_worker_and_domain_modules_do_not_import_routers():
     """AUD-017: no worker/domain module under app/ imports app.routers.*.
 
-    app/main.py is the composition root: mounting the routers IS its job, so
-    it is the one exempted module.
+    The composition roots mount the routers by design: app/staff_app.py and
+    app/participant_app.py (REM-002 Wave 4 split; the single-app app/main.py
+    shim they replaced was deleted). They are the exempted modules — matching
+    the stricter importer allowlist in tests/test_process_isolation.py.
     """
+    composition_roots = {("app", "staff_app.py"), ("app", "participant_app.py")}
     offenders: list[str] = []
     for path in sorted(APP_DIR.rglob("*.py")):
         rel = path.relative_to(APP_DIR.parent)
         if rel.parts[1] == "routers":
             continue  # routers importing routers is out of scope here
-        if rel.parts == ("app", "main.py"):
-            continue  # composition root mounts the routers by design
+        if rel.parts in composition_roots:
+            continue  # composition roots mount the routers by design
         for imported in _imports_of(path):
             if imported == "app.routers" or imported.startswith("app.routers."):
                 offenders.append(f"{rel} imports {imported}")
@@ -132,12 +143,19 @@ def test_worker_and_domain_modules_do_not_import_routers():
 
 def test_level_submission_helpers_live_in_the_domain_module():
     """The shared level-submission contract moved out of the router."""
-    from app import level_submissions
+    from app import level_submission
     from app.routers import levels
 
-    for symbol in ("MAX_LOCATIONS", "FlagIn", "_validate_flag", "_compute_diff_from_draft", "_stage_computed_diff"):
-        assert getattr(levels, symbol) is getattr(level_submissions, symbol), symbol
-    assert level_submissions.MAX_LOCATIONS == 5
+    for symbol in (
+        "MAX_LOCATIONS",
+        "FlagIn",
+        "FlagLocation",
+        "_validate_flag",
+        "_compute_diff_from_draft",
+        "_stage_computed_diff",
+    ):
+        assert getattr(levels, symbol) is getattr(level_submission, symbol), symbol
+    assert level_submission.MAX_LOCATIONS == 5
 
 
 # --- integration: the mapping both call sites apply ----------------------------

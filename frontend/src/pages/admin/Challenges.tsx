@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiRequestError } from '../../lib/api'
-import type { AdminEvent, Assignment, LiveOps } from '../../lib/types'
+import type { Assignment } from '../../lib/types'
 import { fmtBytes, fmtDateTime } from '../../lib/format'
 import {
   Button,
@@ -15,6 +15,8 @@ import {
 } from '../../ui/components'
 import { FileIcon } from '../../ui/icons'
 import { needsStepUp, StepUpGateHint, StepUpPanel, useStepUpWindow } from '../../components/StepUp'
+import { useAdminLive } from '../../admin/useAdminLive'
+import { useSelectedEvent } from '../../admin/SelectedEvent'
 
 const KNOWN_KEY = 'bhctf.admin.challenge_ids'
 
@@ -37,23 +39,27 @@ function saveKnown(ids: string[]): void {
 
 export default function AdminChallenges() {
   const queryClient = useQueryClient()
-  const eventsQ = useQuery({
-    queryKey: ['admin-events'],
-    queryFn: () => api<{ events: AdminEvent[] }>('/v1/admin/events'),
-  })
-  const [eventId, setEventId] = useState<string | null>(null)
-  useEffect(() => {
-    if (!eventId && eventsQ.data && eventsQ.data.events.length > 0) setEventId(eventsQ.data.events[0].id)
-  }, [eventsQ.data, eventId])
+  // Event context (issue #106): the shell chip and this page follow one
+  // shared selection, so the event picker below writes through the context
+  // setter instead of defaulting a page-local id; the persisted/live/newest
+  // resolution that the R4-M2 pickDefaultEvent effect did here now lives in
+  // the provider.
+  const { events, eventId, setEventId, isLoading: eventsLoading } = useSelectedEvent()
 
-  const liveQ = useQuery({
-    queryKey: ['admin-live', eventId],
-    queryFn: () => api<LiveOps>(`/v1/admin/events/${eventId}/live`),
-    enabled: !!eventId,
-  })
+  // PDF-MIN-15: shared observer hook (an empty event id keeps it disabled)
+  // instead of an inline useQuery on the same ['admin-live', ...] cache entry.
+  const liveQ = useAdminLive(eventId)
+  // REM-002 review H-3: the pre-split page fetched the PARTICIPANT
+  // /v1/assignments view on the combined origin; under the process split
+  // that route is participant-only and 404'd here. The staff view answers
+  // the organizer's question per selected event (the staff-only
+  // GET /v1/admin/events/{id}/assignment).
   const assignedQ = useQuery({
-    queryKey: ['admin-assignments'],
-    queryFn: () => api<{ assignments: Assignment[] }>('/v1/assignments'),
+    queryKey: ['admin-assignment', eventId],
+    queryFn: () => api<{ assignment: Assignment | null; stage_status?: string; message?: string }>(
+      `/v1/admin/events/${eventId}/assignment`,
+    ),
+    enabled: !!eventId,
     staleTime: 15_000,
   })
 
@@ -108,7 +114,7 @@ export default function AdminChallenges() {
       setChallengeId(res.challenge_id)
       setLastCreated({ id: res.challenge_id, createdAt: new Date().toISOString() })
       setForm({ slug: '', title: '', instructions: '' })
-      void queryClient.invalidateQueries({ queryKey: ['admin-assignments'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin-assignment'] })
     }
   }
 
@@ -128,7 +134,7 @@ export default function AdminChallenges() {
     if (res) {
       setUploadState(`Stored ${res.path} (${res.line_count} lines, ${fmtBytes(fileInput.files[0].size)})`)
       formEl.reset()
-      void queryClient.invalidateQueries({ queryKey: ['admin-assignments'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin-assignment'] })
     }
   }
 
@@ -147,7 +153,7 @@ export default function AdminChallenges() {
         body: { stage_id: publishStage },
       }),
     )
-    if (!error) void queryClient.invalidateQueries({ queryKey: ['admin-assignments'] })
+    if (!error) void queryClient.invalidateQueries({ queryKey: ['admin-assignment'] })
   }
 
   async function recordTestResults(e: React.FormEvent) {
@@ -168,7 +174,7 @@ export default function AdminChallenges() {
     }
   }
 
-  const assignment = assignedQ.data?.assignments[0] ?? null
+  const assignment = assignedQ.data?.assignment ?? null
   const stages = liveQ.data?.stages ?? []
 
   return (
@@ -185,8 +191,8 @@ export default function AdminChallenges() {
           <div className="field" style={{ width: 320, maxWidth: '100%' }}>
             <label className="field-label" htmlFor="ch-event-picker">Event</label>
             <div className="select-wrap">
-              <select id="ch-event-picker" className="select" value={eventId ?? ''} onChange={(e) => setEventId(e.target.value)}>
-                {(eventsQ.data?.events ?? []).map((e) => (
+              <select id="ch-event-picker" className="select" value={eventId} onChange={(e) => setEventId(e.target.value)}>
+                {events.map((e) => (
                   <option key={e.id} value={e.id}>{e.name} ({e.status})</option>
                 ))}
               </select>
@@ -203,8 +209,7 @@ export default function AdminChallenges() {
       <StepUpPanel stepUpUntil={stepUpUntil} onStepUp={setStepUpUntil} nowMs={nowMs} />
 
       {error && <ErrorBanner error={error} title="Challenge operation failed" />}
-      {eventsQ.isError && <ErrorBanner error={eventsQ.error} onRetry={() => void eventsQ.refetch()} />}
-      {eventsQ.isLoading && <LoadingShell label="Loading events" />}
+      {eventsLoading && <LoadingShell label="Loading events" />}
 
       {eventId && (
         <div className="grid-2">
@@ -310,13 +315,14 @@ export default function AdminChallenges() {
               </form>
             </Panel>
 
-            <Panel exhibit="EX-05" title="Currently assigned challenge (from /assignments)">
-              {assignedQ.isLoading && <LoadingShell label="Loading assignment" />}
-              {assignedQ.isError && <ErrorBanner error={assignedQ.error} title="Assignment lookup failed" />}
-              {assignedQ.data && !assignment && (
+            <Panel exhibit="EX-05" title="Currently assigned challenge (this event)">
+              {!eventId && <EmptyState title="Select an event" note="Pick an event above to see which challenge its participants are working on right now." />}
+              {eventId && assignedQ.isLoading && <LoadingShell label="Loading assignment" />}
+              {eventId && assignedQ.isError && <ErrorBanner error={assignedQ.error} title="Assignment lookup failed" />}
+              {eventId && assignedQ.data && !assignment && (
                 <EmptyState
                   title="No published assignment visible"
-                  note="Assignments become visible once a stage is released and a challenge is published to it. Sealed or draft challenges do not appear here."
+                  note={assignedQ.data.message ?? "Assignments become visible once a stage is released and a challenge is published to it. Sealed or draft challenges do not appear here."}
                 />
               )}
               {assignment && (

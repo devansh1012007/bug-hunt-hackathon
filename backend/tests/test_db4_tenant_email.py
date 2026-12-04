@@ -4,7 +4,7 @@ Wave 3 of DB-4, activated 2026-12-04 under the owner directive "fix everything
 in DB-4 scope; proceed with the recorded recommended defaults" (DECISIONS.md
 D-6, AUTH_EMAIL_BRIEF.md §5). The contract proven here:
 
-* 0030 replaced the global unique ix_app_users_email with the tenant-scoped
+* 0031 replaced the global unique ix_app_users_email with the tenant-scoped
   case-normalized unique ix_app_users_tenant_email ON app.users (tenant_id,
   lower(email)) — the same email may exist in two tenants, the same
   case-insensitive email may exist only once per tenant.
@@ -18,10 +18,10 @@ D-6, AUTH_EMAIL_BRIEF.md §5). The contract proven here:
   takeover coupling).
 * The registration 4xx mapping ("This email is already registered.") now serves
   the within-tenant duplicate under the NEW index name, and
-  fk_challenge_commands_created_by (Q6, 0030) rejects orphan creators.
+  fk_challenge_commands_created_by (Q6, 0031) rejects orphan creators.
 
 FAIL-ON-PRE-FIX contract (same discipline as test_db4_catalog_integrity.py):
-on a migration chain without 0030 the duplicate-row and catalog tests FAIL
+on a migration chain without 0031 the duplicate-row and catalog tests FAIL
 loudly (cross-tenant insert hits the old global unique; the new index is
 missing) — never skip — so the first run that can go green is the
 post-integration run. Real PostgreSQL only: the module is PG-gated exactly like
@@ -117,7 +117,7 @@ def _create_user(tenant_id: str, email: str, *, with_password: bool, role: str =
 def _two_tenant_duplicate_world(prefix: str) -> dict:
     """Two fresh tenants holding the SAME lower(email), both users passworded.
 
-    Only legal under 0030's tenant-scoped index: on a pre-0030 chain the second
+    Only legal under 0031's tenant-scoped index: on a pre-0031 chain the second
     insert raises (fail-on-pre-fix by design)."""
     tenant_a, slug_a = _create_tenant(f"{prefix}-a")
     tenant_b, slug_b = _create_tenant(f"{prefix}-b")
@@ -137,7 +137,7 @@ def _two_tenant_duplicate_world(prefix: str) -> dict:
 
 
 def test_catalog_tenant_email_index_present_and_global_index_dropped(_test_db):
-    """0030 swapped the global email unique for the tenant-scoped expression
+    """0031 swapped the global email unique for the tenant-scoped expression
     index: ix_app_users_tenant_email ON app.users (tenant_id, lower(email))
     exists exactly once, and ix_app_users_email is gone. The indexdef compare
     is whitespace/case-normalized, not an exact-string pin (PG-version
@@ -148,7 +148,7 @@ def test_catalog_tenant_email_index_present_and_global_index_dropped(_test_db):
             rows = cur.fetchall()
             assert len(rows) == 1, (
                 "ix_app_users_tenant_email must exist exactly once: this database's migration "
-                "chain does not yet include 0030_db4_tenant_scoped_email.sql (fail-on-pre-fix "
+                "chain does not yet include 0031_db4_tenant_scoped_email.sql (fail-on-pre-fix "
                 "by design, PLAN section 7)"
             )
             normalized = " ".join(rows[0][0].split()).lower()
@@ -168,13 +168,13 @@ def test_catalog_tenant_email_index_present_and_global_index_dropped(_test_db):
             )
             cur.execute("SELECT count(*) FROM pg_indexes WHERE schemaname = 'app' AND indexname = 'ix_app_users_email'")
             assert cur.fetchone()[0] == 0, (
-                "the global ix_app_users_email must be dropped by 0030; leaving both in place "
+                "the global ix_app_users_email must be dropped by 0031; leaving both in place "
                 "would keep cross-tenant email reuse impossible"
             )
 
 
 def test_catalog_lower_email_probe_index_present(_test_db):
-    """0031 serves the tenant-less login ambiguity probe: the plain,
+    """0032 serves the tenant-less login ambiguity probe: the plain,
     NON-UNIQUE functional index ix_app_users_lower_email ON app.users
     (lower(email)) exists exactly once (audit F-027; the tenant-scoped
     unique's leading tenant_id column cannot serve the tenant-less probe).
@@ -186,7 +186,7 @@ def test_catalog_lower_email_probe_index_present(_test_db):
             rows = cur.fetchall()
             assert len(rows) == 1, (
                 "ix_app_users_lower_email must exist exactly once: this database's migration "
-                "chain does not yet include 0031_users_login_email_probe_index.sql"
+                "chain does not yet include 0032_users_login_email_probe_index.sql"
             )
             normalized = " ".join(rows[0][0].split()).lower()
             assert normalized.startswith("create index"), (
@@ -349,7 +349,7 @@ def test_login_with_unknown_tenant_slug_is_generic_non_enumerating(client):
         assert body["request_id"]
 
 
-# --- 4. fk_challenge_commands_created_by (Q6, 0030) -----------------------------
+# --- 4. fk_challenge_commands_created_by (Q6, 0031) -----------------------------
 
 
 def test_challenge_commands_created_by_fk_valid_insert_ok_orphan_rejected(client):

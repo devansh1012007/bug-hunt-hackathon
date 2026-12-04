@@ -40,9 +40,10 @@ from ..db import app_session, db_now, uuid7
 from ..deps import Principal, get_principal, rate_limit, require_rules_accepted
 from ..errors import ApiError
 from ..jobs import enqueue
-from ..level_submissions import (  # AUD-017/REM-050: domain module owns the shared contract
+from ..level_submission import (  # AUD-017/REM-050: flag contract + draft/diff helpers live in the domain module
     MAX_LOCATIONS,
     FlagIn,
+    FlagLocation,  # noqa: F401 -- deliberate re-export, pinned by test_level_submission_helpers_live_in_the_domain_module
     _compute_diff_from_draft,
     _stage_computed_diff,
     _validate_flag,
@@ -189,8 +190,8 @@ def _challenge_of_choice(s, choice: dict) -> str:
 
 
 # --- payload models -----------------------------------------------------------
-# FlagLocation / FlagIn live in app.level_submissions (AUD-017/REM-050) and are
-# re-exported through the import at the top of this module.
+# FlagIn/FlagLocation/MAX_LOCATIONS/_validate_flag/_file_exists moved to
+# app/level_submission.py (AUD-017/REM-050) and are imported above.
 
 
 class LevelSubmitIn(BaseModel):
@@ -1306,6 +1307,33 @@ def submit_level(
         # locked FOR UPDATE before the acceptance clock is read once. The repo
         # file path read in /repo/files uses parameterized bind params (:p), so
         # it is not injectable. (F-B02A-22 / F-CKLA-31.)
+        # REM-002 review M-7: lock the STAGE row before the participant
+        # pointer — the same stage -> pointer order as the workspace fence
+        # (workspace_submissions: "stage -> workspace -> pointers"). The old
+        # pointer-first order inverted it, so a participant submit racing the
+        # evaluator's fenced auto-submit for the same team could deadlock at
+        # the deadline rush (PostgreSQL aborts one side; the participant got
+        # a 500 and had to retry). The locked read is also the POST-LOCK
+        # re-read: status/grace below are validated from the row UNDER the
+        # lock (matching the fence's Finding-13 pattern), never from the
+        # pre-lock snapshot.
+        stage = _level_stage_for_event(s, event_id, level_no)
+        stage = (
+            s.execute(
+                text(
+                    "SELECT id, status, ends_at, starts_at, grace_seconds, config, name "
+                    "FROM app.stages WHERE id = CAST(:s AS uuid) FOR UPDATE"
+                ),
+                {"s": str(stage["id"])},
+            )
+            .mappings()
+            .first()
+        )
+        if stage is None:  # pragma: no cover - the lookup above just saw it
+            raise ApiError("NOT_FOUND", message="This level is not configured.")
+        # DB-4: the pointer is fetched with the server-derived event scope so
+        # the row lock (and the idempotency decision below) binds to this
+        # participant's rows in THIS event only.
         ptr = flow.get_pointer_for_update(s, event_id, p.id)
         assert ptr is not None
         if int(ptr["level_no"]) > level_no or (int(ptr["level_no"]) == level_no and str(ptr["node"]) == "done"):
@@ -1338,8 +1366,7 @@ def submit_level(
             raise ApiError("LEVEL_ALREADY_SUBMITTED")
         if int(ptr["level_no"]) < level_no:
             raise ApiError("LEVEL_NOT_OPEN", message="Your current node is an earlier level.")
-        stage = _level_stage_for_event(s, event_id, level_no)
-        s.execute(text("SELECT id FROM app.stages WHERE id = CAST(:s AS uuid) FOR UPDATE"), {"s": str(stage["id"])})
+        # (stage row locked + re-read above, BEFORE the pointer lock — M-7.)
         now = s.execute(text("SELECT clock_timestamp()")).scalar_one()  # the ONLY acceptance clock
         cfg = stage["config"] or {}
 
@@ -1610,6 +1637,16 @@ def get_run(run_id: str, p: Principal = Depends(get_principal)):
 # plain subprocess here is the operator's explicit opt-in.
 
 
+def _build_runner_env() -> dict[str, str]:
+    """REM-002 (spec §5.1): the hidden-test runner subprocess must never inherit
+    the API process environment (DB URLs, JWT secrets, GT credentials). The
+    child receives ONLY the process-launch essentials below, each taken from
+    os.environ when set and omitted when absent (m8: the allowlist is
+    intentionally PATH/LANG/TZ/HOME only; the runner env contract is
+    documented in the deployment runbook)."""
+    return {name: os.environ[name] for name in ("PATH", "LANG", "TZ", "HOME") if name in os.environ}
+
+
 @router.post("/levels/{level_no}/tests/run")
 def run_hidden_tests(level_no: int, request: Request, p: Principal = Depends(get_principal)):
     """Run hidden functional tests for this level's locked repo (REM-043)."""
@@ -1678,6 +1715,7 @@ def run_hidden_tests(level_no: int, request: Request, p: Principal = Depends(get
             capture_output=True,
             timeout=timeout,
             check=False,
+            env=_build_runner_env(),
         )
     except subprocess.TimeoutExpired:
         raise ApiError(

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiRequestError } from '../../lib/api'
@@ -13,9 +13,7 @@ import type {
   Dispute,
   ExportFile,
   FeatureFlag,
-  LiveOps,
   LiveStage,
-  LiveStageRow,
   ReadinessItem,
   Role,
   SystemHealth,
@@ -41,6 +39,9 @@ import {
   StepUpPanel,
   useStepUpWindow,
 } from '../../components/StepUp'
+import { PAGE_SIZES, pointsInputValid, nextAuditLimit, refreshEventsAfterCreate } from '../../admin/helpers'
+import { useAdminLive } from '../../admin/useAdminLive'
+import { useSelectedEvent } from '../../admin/SelectedEvent'
 
 /* event lifecycle transitions as implemented by the backend */
 const EVENT_TRANSITIONS: Record<string, string[]> = {
@@ -81,15 +82,17 @@ function EventsSection({
   onCreated,
 }: {
   selectedId: string | null
-  onCreated: () => void
+  /** Called with the created event id so the page can select it (R4-M2). */
+  onCreated: (eventId: string) => void
 }) {
   const queryClient = useQueryClient()
-  const q = useQuery({
-    queryKey: ['admin-events'],
-    queryFn: () => api<{ events: AdminEvent[] }>('/v1/admin/events'),
-  })
+  // Event context (F2): the provider owns the events list query, so this
+  // section's lifecycle table and the shell header chip always describe the
+  // same event set. The invalidations below still refresh the shared cache.
+  const { events, isLoading: eventsLoading, isError: eventsError } = useSelectedEvent()
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
   const [form, setForm] = useState({ name: '', slug: '', duration: '180', maxP: '50', maxT: '12' })
   // Review fix (wave 4, cycle 2): the backend requires a documented reason
@@ -126,9 +129,12 @@ function EventsSection({
 
   async function createEvent(e: React.FormEvent) {
     e.preventDefault()
+    // R4-M5: busy guard; a double click on Create event used to POST twice.
+    if (creating) return
+    setCreating(true)
     setError(null)
     try {
-      await api<{ event_id: string }>('/v1/admin/events', {
+      const created = await api<{ event_id: string }>('/v1/admin/events', {
         method: 'POST',
         body: {
           name: form.name.trim(),
@@ -140,10 +146,20 @@ function EventsSection({
       })
       setForm({ name: '', slug: '', duration: '180', maxP: '50', maxT: '12' })
       setShowCreate(false)
-      onCreated()
-      await queryClient.invalidateQueries({ queryKey: ['admin-events'] })
+      // Select the event that was just created so the operator does not have
+      // to hunt for it in the picker (R4-M2).
+      // A pending pre-create list request can otherwise be reused by
+      // invalidateQueries. Cancel it first so the next result is post-create.
+      await refreshEventsAfterCreate(
+        () => queryClient.cancelQueries({ queryKey: ['admin-events'] }),
+        onCreated,
+        () => queryClient.invalidateQueries({ queryKey: ['admin-events'] }),
+        created.event_id,
+      )
     } catch (err) {
       setError(adminErrorText(err))
+    } finally {
+      setCreating(false)
     }
   }
 
@@ -152,13 +168,13 @@ function EventsSection({
       exhibit="EX-01"
       title="Events and lifecycle"
       actions={
-        <Button size="sm" onClick={() => setShowCreate((s) => !s)}>
+        <Button size="sm" disabled={eventsError} onClick={() => setShowCreate((s) => !s)}>
           {showCreate ? 'Close form' : 'New event'}
         </Button>
       }
     >
       {error && <ErrorBanner error={new ApiRequestError({ code: 'OPERATION', serverMessage: error })} />}
-      {q.data && q.data.events.length > 0 && (
+      {events.length > 0 && (
         <div className="stack" style={{ gap: 10, marginBottom: 10 }}>
           <StepUpPanel
             stepUpUntil={stepUpUntil}
@@ -179,12 +195,11 @@ function EventsSection({
           </div>
         </div>
       )}
-      {q.isLoading && <LoadingShell label="Loading events" />}
-      {q.isError && <ErrorBanner error={q.error} onRetry={() => void q.refetch()} />}
-      {q.data && q.data.events.length === 0 && (
+      {eventsLoading && <LoadingShell label="Loading events" />}
+      {!eventsLoading && !eventsError && events.length === 0 && (
         <EmptyState title="No events yet" note="Create the event record first; stages and teams attach to it." />
       )}
-      {q.data && q.data.events.length > 0 && (
+      {events.length > 0 && (
         <div className="table-scroll">
           <table className="table">
             <caption className="sr-only">Events with lifecycle controls</caption>
@@ -199,7 +214,7 @@ function EventsSection({
               </tr>
             </thead>
             <tbody>
-              {q.data.events.map((ev) => (
+              {events.map((ev) => (
                 <tr key={ev.id} style={ev.id === selectedId ? { background: 'var(--panel-2)' } : undefined}>
                   <td>
                     <div style={{ fontWeight: 600 }}>{ev.name}</div>
@@ -237,7 +252,7 @@ function EventsSection({
               <input id="ev-name" className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required minLength={3} />
             </Field>
             <Field label="Slug (lowercase, dashes)" htmlFor="ev-slug" required>
-              <input id="ev-slug" className="input mono-input" value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} required pattern="[a-z0-9-]+" />
+              <input id="ev-slug" className="input mono-input" value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} required pattern="[a-z0-9-]+" minLength={3} />
             </Field>
             <Field label="Duration (min)" htmlFor="ev-dur">
               <input id="ev-dur" className="input mono-input" type="number" min={30} max={480} value={form.duration} onChange={(e) => setForm({ ...form, duration: e.target.value })} />
@@ -250,7 +265,7 @@ function EventsSection({
             </Field>
           </div>
           <div>
-            <Button type="submit" variant="primary">Create event</Button>
+            <Button type="submit" variant="primary" disabled={creating}>{creating ? 'Creating' : 'Create event'}</Button>
             <span className="muted small" style={{ marginLeft: 10 }}>
               Timezone defaults to Asia/Kolkata. Stages are created under the live ops panel after the event exists.
             </span>
@@ -263,31 +278,39 @@ function EventsSection({
 
 /* ---------------- live ops + stages ---------------- */
 
-/* Release is offered for ended/evaluating stages, and for released/final
+/* Release is offered for ended/evaluating stages, for released/final
    stages whose publication marker is still missing (the legacy retry path
-   the backend accepts; the API remains the enforcement point). */
+   the backend accepts), and for published released/final stages, where a
+   re-click is the documented event-day recovery: the backend re-arms the
+   public snapshot refresh when the publication transaction committed but
+   its snapshot job died (participants stuck on "No results published yet").
+   The API remains the enforcement point. */
 function releasable(st: LiveStage): boolean {
   if (st.status === 'ended' || st.status === 'evaluating') return true
-  return (st.status === 'released' || st.status === 'final') && st.results_published_at == null
+  return st.status === 'released' || st.status === 'final'
 }
 
 function LiveOpsSection({ eventId }: { eventId: string }) {
   const queryClient = useQueryClient()
-  const q = useQuery({
-    queryKey: ['admin-live', eventId],
-    queryFn: () => api<LiveOps>(`/v1/admin/events/${eventId}/live`),
-    refetchInterval: 5_000,
-  })
+  const q = useAdminLive(eventId, 5_000)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [extendSeconds, setExtendSeconds] = useState<Record<string, string>>({})
   const [announce, setAnnounce] = useState({ severity: 'info', audience: 'all', body: '' })
   const [announceDone, setAnnounceDone] = useState<string | null>(null)
+  const [releaseNotice, setReleaseNotice] = useState<string | null>(null)
   const [stepUpUntil, setStepUpUntil] = useState<number | null>(null)
   const { nowMs, elevated } = useStepUpWindow(stepUpUntil)
 
   async function stageAction(stageId: string, action: string) {
+    // PDF-MIN-12: stage control is step_up_verified server-side
+    // (POST /v1/admin/stages/{id}/control), so mirror the release() gate
+    // here instead of letting every click 403.
+    if (!elevated) {
+      setError('Confirm your password in the step-up panel before driving a stage.')
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -297,6 +320,7 @@ function LiveOpsSection({ eventId }: { eventId: string }) {
       })
       await queryClient.invalidateQueries({ queryKey: ['admin-live', eventId] })
     } catch (err) {
+      if (needsStepUp(err)) setStepUpUntil(null)
       setError(adminErrorText(err))
     } finally {
       setBusy(false)
@@ -304,15 +328,25 @@ function LiveOpsSection({ eventId }: { eventId: string }) {
   }
 
   async function extendStage(stageId: string) {
+    if (!elevated) {
+      setError('Confirm your password in the step-up panel before driving a stage.')
+      return
+    }
+    // PDF-NIT-14: parse the seconds and require a number the backend accepts
+    // (extend takes 1..3600 s per call); the string '0' used to pass the old
+    // truthiness check and 422 server-side.
+    const seconds = Number(extendSeconds[stageId] ?? '')
+    if (!Number.isFinite(seconds) || seconds < 1 || seconds > 3600) return
     setBusy(true)
     setError(null)
     try {
       await api<{ ok: boolean }>(`/v1/admin/stages/${stageId}/control`, {
         method: 'POST',
-        body: { action: 'extend', seconds: Number(extendSeconds[stageId] ?? 0), reason: reasons[stageId] ?? '' },
+        body: { action: 'extend', seconds, reason: reasons[stageId] ?? '' },
       })
       await queryClient.invalidateQueries({ queryKey: ['admin-live', eventId] })
     } catch (err) {
+      if (needsStepUp(err)) setStepUpUntil(null)
       setError(adminErrorText(err))
     } finally {
       setBusy(false)
@@ -326,11 +360,23 @@ function LiveOpsSection({ eventId }: { eventId: string }) {
     }
     setBusy(true)
     setError(null)
+    setReleaseNotice(null)
     try {
-      await api<{ ok: boolean }>(`/v1/admin/stages/${stageId}/release`, {
+      const res = await api<{
+        ok: boolean
+        already_published?: boolean
+        snapshot_refresh_queued?: boolean
+      }>(`/v1/admin/stages/${stageId}/release`, {
         method: 'POST',
         body: { action, reason: reasons[stageId] || 'results release' },
       })
+      // Event-day recovery path (m7): the backend re-armed the public
+      // snapshot refresh after the original publication's snapshot job died.
+      if (res.snapshot_refresh_queued) {
+        setReleaseNotice('Publication snapshot was stale - public refresh re-queued. Participants should see results within seconds.')
+      } else if (res.already_published && action === 'release') {
+        setReleaseNotice('Results were already published and the public snapshot is fresh - no action taken.')
+      }
       await queryClient.invalidateQueries({ queryKey: ['admin-live', eventId] })
     } catch (err) {
       if (needsStepUp(err)) setStepUpUntil(null)
@@ -376,6 +422,7 @@ function LiveOpsSection({ eventId }: { eventId: string }) {
   return (
     <div className="stack">
       {error && <ErrorBanner error={new ApiRequestError({ code: 'OPERATION', serverMessage: error })} />}
+      {releaseNotice && <div className="banner banner-tone-ok" role="status">{releaseNotice}</div>}
       <StepUpPanel
         stepUpUntil={stepUpUntil}
         onStepUp={setStepUpUntil}
@@ -442,7 +489,16 @@ function LiveOpsSection({ eventId }: { eventId: string }) {
         <div className="stack" style={{ gap: 14 }}>
           {live.stages.map((st) => {
             const actions = STAGE_ACTIONS[st.status] ?? []
-            const reasonOk = (reasons[st.id] ?? '').trim().length > 0
+            // Mirror the backend StageControlIn reason contract (3..500) so
+            // the UI gate cannot pass a payload the server rejects (m5):
+            // a 1-2 char reason used to pass here and 422 server-side.
+            const reasonText = (reasons[st.id] ?? '').trim()
+            const reasonOk = reasonText.length >= 3 && reasonText.length <= 500
+            // PDF-NIT-14: extend needs a parsed number in the backend's
+            // 1..3600 window; the raw string is not trusted for truthiness.
+            const extendRaw = extendSeconds[st.id] ?? ''
+            const extendValue = Number(extendRaw)
+            const extendOk = extendRaw.trim() !== '' && Number.isFinite(extendValue) && extendValue >= 1 && extendValue <= 3600
             return (
               <div key={st.id} className="panel-2" style={{ padding: 14, display: 'grid', gap: 10 }}>
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -455,7 +511,7 @@ function LiveOpsSection({ eventId }: { eventId: string }) {
                 </div>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                   <div className="field" style={{ flex: '1 1 240px' }}>
-                    <label className="field-label" htmlFor={`reason-${st.id}`}>Reason code (required)</label>
+                    <label className="field-label" htmlFor={`reason-${st.id}`}>Reason code (3-500 chars, required)</label>
                     <input
                       id={`reason-${st.id}`}
                       className="input mono-input"
@@ -467,9 +523,9 @@ function LiveOpsSection({ eventId }: { eventId: string }) {
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                     {actions.map((a) =>
                       a === 'end' ? (
-                        <ConfirmButton key={a} label={ACTION_LABELS[a]} confirmLabel="End round" variant="danger" disabled={busy || !reasonOk} onConfirm={() => void stageAction(st.id, a)} />
+                        <ConfirmButton key={a} label={ACTION_LABELS[a]} confirmLabel="End round" variant="danger" disabled={busy || !reasonOk || !elevated} onConfirm={() => void stageAction(st.id, a)} title={!elevated ? 'Requires recent password confirmation' : undefined} />
                       ) : (
-                        <Button key={a} size="sm" disabled={busy || !reasonOk} onClick={() => void stageAction(st.id, a)}>
+                        <Button key={a} size="sm" disabled={busy || !reasonOk || !elevated} title={!elevated ? 'Requires recent password confirmation' : undefined} onClick={() => void stageAction(st.id, a)}>
                           {ACTION_LABELS[a]}
                         </Button>
                       ),
@@ -484,10 +540,16 @@ function LiveOpsSection({ eventId }: { eventId: string }) {
                           max={3600}
                           aria-label={`Extend stage ${st.name} by seconds`}
                           placeholder="+sec"
-                          value={extendSeconds[st.id] ?? ''}
+                          value={extendRaw}
                           onChange={(e) => setExtendSeconds((s) => ({ ...s, [st.id]: e.target.value }))}
                         />
-                        <Button size="sm" disabled={busy || !reasonOk || !extendSeconds[st.id]} onClick={() => void extendStage(st.id)} ariaLabel={`Extend stage ${st.name} by ${extendSeconds[st.id] || 0} seconds`}>
+                        <Button
+                          size="sm"
+                          disabled={busy || !reasonOk || !elevated || !extendOk}
+                          onClick={() => void extendStage(st.id)}
+                          ariaLabel={`Extend stage ${st.name} by ${Number.isFinite(extendValue) ? extendValue : 0} seconds`}
+                          title={!elevated ? 'Requires recent password confirmation' : !extendOk ? 'Enter a whole number of seconds from 1 to 3600' : undefined}
+                        >
                           Extend
                         </Button>
                       </span>
@@ -496,10 +558,13 @@ function LiveOpsSection({ eventId }: { eventId: string }) {
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   <span className="overline">Release</span>
+                  {/* PDF-MIN-11: the backend rejects evaluate unless the stage
+                      is ended ("Stage must be ended first." VALIDATION_ERROR);
+                      there is no re-trigger from evaluating. */}
                   <Button size="sm" disabled={busy || !elevated || st.status !== 'ended'} onClick={() => void release(st.id, 'evaluate')} title={!elevated ? 'Requires recent password confirmation' : st.status !== 'ended' ? 'Requires stage status ended' : undefined}>
                     Evaluate
                   </Button>
-                  <Button size="sm" variant="primary" disabled={busy || !elevated || !releasable(st)} onClick={() => void release(st.id, 'release')} title={!elevated ? 'Requires recent password confirmation' : 'Requires stage ended or evaluating, or an unpublished released stage'}>
+                  <Button size="sm" variant="primary" disabled={busy || !elevated || !releasable(st)} onClick={() => void release(st.id, 'release')} title={!elevated ? 'Requires recent password confirmation' : 'Available for ended/evaluating stages, unreleased retries, and published stages (re-click re-arms a dead public snapshot job)'}>
                     Release results
                   </Button>
                   {st.results_published_at ? (
@@ -563,6 +628,9 @@ function ReadinessSection({ eventId }: { eventId: string }) {
   const [reason, setReason] = useState('')
   const [stepUpUntil, setStepUpUntil] = useState<number | null>(null)
   const { nowMs, elevated } = useStepUpWindow(stepUpUntil)
+  // PDF-NIT-19: per-item busy guard; the Check/Uncheck/N/A buttons used to
+  // stay clickable while the request was in flight.
+  const [busyKey, setBusyKey] = useState<string | null>(null)
 
   async function setState(key: string, state: string) {
     if (!elevated) {
@@ -574,6 +642,7 @@ function ReadinessSection({ eventId }: { eventId: string }) {
       return
     }
     setError(null)
+    setBusyKey(key)
     try {
       await api<{ ok: boolean }>(`/v1/admin/events/${eventId}/readiness/${key}`, {
         method: 'POST',
@@ -583,6 +652,8 @@ function ReadinessSection({ eventId }: { eventId: string }) {
     } catch (err) {
       if (needsStepUp(err)) setStepUpUntil(null)
       setError(adminErrorText(err))
+    } finally {
+      setBusyKey(null)
     }
   }
 
@@ -636,9 +707,9 @@ function ReadinessSection({ eventId }: { eventId: string }) {
             </span>
           </span>
           <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <Button size="sm" disabled={item.state === 'checked' || reason.trim().length < 3 || !elevated} onClick={() => void setState(item.key, 'checked')}>Check</Button>
-            <Button size="sm" disabled={item.state === 'unchecked' || reason.trim().length < 3 || !elevated} onClick={() => void setState(item.key, 'unchecked')}>Uncheck</Button>
-            <Button size="sm" disabled={item.state === 'na' || reason.trim().length < 3 || !elevated} onClick={() => void setState(item.key, 'na')}>N/A</Button>
+            <Button size="sm" disabled={busyKey !== null || item.state === 'checked' || reason.trim().length < 3 || !elevated} onClick={() => void setState(item.key, 'checked')}>Check</Button>
+            <Button size="sm" disabled={busyKey !== null || item.state === 'unchecked' || reason.trim().length < 3 || !elevated} onClick={() => void setState(item.key, 'unchecked')}>Uncheck</Button>
+            <Button size="sm" disabled={busyKey !== null || item.state === 'na' || reason.trim().length < 3 || !elevated} onClick={() => void setState(item.key, 'na')}>N/A</Button>
           </span>
         </div>
       ))}
@@ -682,7 +753,12 @@ function ExportsSection({ eventId }: { eventId: string }) {
 
 function AuditSection() {
   const [actionFilter, setActionFilter] = useState('')
-  const [limit, setLimit] = useState(100)
+  // Q12 (intentional, no product change): this query intentionally shares the
+  // ['admin-audit', ...] key family with the malpractice audit tab (both read
+  // GET /v1/admin/audit); the differing member params keep the cache entries
+  // separate, and no shared hook was extracted because only these two
+  // observers exist.
+  const [limit, setLimit] = useState<number>(PAGE_SIZES.audit)
   const q = useQuery({
     queryKey: ['admin-audit', actionFilter, limit],
     queryFn: () => api<{ entries: AuditEntry[] }>(`/v1/admin/audit?limit=${limit}${actionFilter ? `&action=${encodeURIComponent(actionFilter)}` : ''}`),
@@ -755,7 +831,7 @@ function AuditSection() {
                     <td className="mono small">{fmtDateTime(e.ts)}</td>
                     <td className="mono small">{e.actor_role}</td>
                     <td className="mono small" style={{ color: 'var(--signal)' }}>{e.action}</td>
-                    <td className="mono small" style={{ maxWidth: 220, wordBreak: 'break-all' }}>{e.entity_type}:{e.entity_id.slice(0, 13)}</td>
+                    <td className="mono small" style={{ maxWidth: 220, wordBreak: 'break-all' }}>{e.entity_type}:{e.entity_id ? e.entity_id.slice(0, 13) : '-'}</td>
                     <td className="mono small">{e.request_id}</td>
                   </tr>
                 ))}
@@ -764,7 +840,16 @@ function AuditSection() {
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}>
             <span className="muted small">showing {q.data.entries.length}</span>
-            <Button size="sm" onClick={() => setLimit((l) => Math.min(500, l + 100))}>Load more</Button>
+            {/* R4: disable at the 500-row clamp; the endpoint caps the view so
+                more clicks would only refetch the same window. */}
+            <Button
+              size="sm"
+              disabled={limit >= PAGE_SIZES.auditCap}
+              onClick={() => setLimit((l) => nextAuditLimit(l))}
+              title={limit >= PAGE_SIZES.auditCap ? `The audit view is capped at ${PAGE_SIZES.auditCap} entries; use the action filter to narrow it` : undefined}
+            >
+              Load more
+            </Button>
           </div>
         </>
       )}
@@ -776,7 +861,7 @@ function AuditSection() {
 
 function DisputesSection() {
   const queryClient = useQueryClient()
-  const pageSize = 50
+  const pageSize = PAGE_SIZES.disputes
   const q = useInfiniteQuery({
     queryKey: ['admin-disputes'],
     queryFn: ({ pageParam }) =>
@@ -798,11 +883,20 @@ function DisputesSection() {
   const [stepUpUntil, setStepUpUntil] = useState<number | null>(null)
   const { nowMs, elevated } = useStepUpWindow(stepUpUntil)
 
+  // DisputeResolveIn.adjust_points: a finite decimal within the NUMERIC(10,2)
+  // ledger domain (|x| <= 99999999.99); an omitted value means no adjustment.
+  // Two decimals are required client-side like every sibling points input.
+  const ADJUST_BOUNDS = { min: -99_999_999.99, max: 99_999_999.99 }
+
   async function resolve(id: string) {
     const f = forms[id]
     if (!f?.outcome) return
     if (f.resolution.trim().length < 3) {
       setError('A resolution note of at least 3 characters is required.')
+      return
+    }
+    if (f.adjust !== '' && !pointsInputValid(f.adjust, ADJUST_BOUNDS)) {
+      setError('Adjust points must be a decimal with at most two fraction digits within +/-99999999.99.')
       return
     }
     if (!elevated) {
@@ -873,13 +967,31 @@ function DisputesSection() {
                 </div>
                 <div className="field" style={{ flex: '1 1 220px' }}>
                   <label className="field-label" htmlFor={`res-${d.id}`}>Resolution note</label>
-                  <input id={`res-${d.id}`} className="input" value={f.resolution} onChange={(e) => setForms((m) => ({ ...m, [d.id]: { ...f, resolution: e.target.value } }))} />
+                  {/* PDF-NIT-13: the backend bounds the note at 3..2000. */}
+                  <input id={`res-${d.id}`} className="input" maxLength={2000} value={f.resolution} onChange={(e) => setForms((m) => ({ ...m, [d.id]: { ...f, resolution: e.target.value } }))} />
                 </div>
                 <div className="field" style={{ width: 140 }}>
                   <label className="field-label" htmlFor={`adj-${d.id}`}>Adjust points</label>
                   <input id={`adj-${d.id}`} className="input mono-input" type="number" step="0.5" placeholder="0" value={f.adjust} onChange={(e) => setForms((m) => ({ ...m, [d.id]: { ...f, adjust: e.target.value } }))} />
+                  {/* R4: same two-decimal gate as the manual adjustment form. */}
+                  {f.adjust !== '' && !pointsInputValid(f.adjust, ADJUST_BOUNDS) && (
+                    <div className="field-error" role="alert">Two decimals max, within +/-99999999.99.</div>
+                  )}
                 </div>
-                <ConfirmButton label="Resolve" confirmLabel="Confirm resolve" variant="primary" disabled={busy === d.id || !f.outcome || f.resolution.trim().length < 3 || !elevated} onConfirm={() => void resolve(d.id)} />
+                <ConfirmButton
+                  label="Resolve"
+                  confirmLabel="Confirm resolve"
+                  variant="primary"
+                  disabled={busy === d.id || !f.outcome || f.resolution.trim().length < 3 || (f.adjust !== '' && !pointsInputValid(f.adjust, ADJUST_BOUNDS)) || !elevated}
+                  onConfirm={() => void resolve(d.id)}
+                  title={
+                    !elevated
+                      ? 'Requires identity confirmation above'
+                      : f.adjust !== '' && !pointsInputValid(f.adjust, ADJUST_BOUNDS)
+                        ? 'Adjust points must be a decimal with at most two fraction digits within +/-99999999.99'
+                        : undefined
+                  }
+                />
               </div>
             ) : (
               <Chip tone="muted">resolved</Chip>
@@ -897,6 +1009,71 @@ function DisputesSection() {
           )}
         </div>
       )}
+    </Panel>
+  )
+}
+
+/* ---------------- rescore (REM-007) ---------------- */
+
+function RescoreSection() {
+  const [submissionId, setSubmissionId] = useState('')
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const [stepUpUntil, setStepUpUntil] = useState<number | null>(null)
+  const { nowMs, elevated } = useStepUpWindow(stepUpUntil)
+
+  async function rescore() {
+    setBusy(true)
+    setError(null)
+    setDone(null)
+    try {
+      await api<{ ok: boolean; submission_id: string }>(`/v1/admin/submissions/${submissionId.trim()}/rescore`, {
+        method: 'POST',
+        body: { reason: reason.trim() },
+      })
+      setDone(`Rescore accepted (202). The submission resets to received and the evaluator re-runs it. Check live ops for the queued job.`)
+      setSubmissionId('')
+      setReason('')
+    } catch (err) {
+      if (needsStepUp(err)) setStepUpUntil(null)
+      setError(adminErrorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Panel exhibit="EX-12" title="Rescore a terminal submission" actions={!elevated ? <StepUpGateHint /> : undefined}>
+      <StepUpPanel
+        stepUpUntil={stepUpUntil}
+        onStepUp={setStepUpUntil}
+        nowMs={nowMs}
+        note="Rescoring requires a fresh password confirmation. Only terminal bug_report submissions on unpublished stages qualify."
+      />
+      {done && <div className="banner banner-tone-ok" role="status">{done}</div>}
+      {error && <ErrorBanner error={new ApiRequestError({ code: 'RESCORE', serverMessage: error })} />}
+      <form
+        onSubmit={(e) => { e.preventDefault(); if (elevated && submissionId.trim() && reason.trim().length >= 3) void rescore() }}
+        className="stack"
+        style={{ gap: 12 }}
+      >
+        <Field label="Submission id" htmlFor="rescore-sub" required hint="The receipt or submission UUID; a terminal bug_report on an unpublished stage.">
+          <input id="rescore-sub" className="input mono-input" value={submissionId} onChange={(e) => setSubmissionId(e.target.value)} required />
+        </Field>
+        <Field label="Reason (audited)" htmlFor="rescore-reason" required hint={`${reason.trim().length}/500 (3 to 500 characters)`}>
+          <input id="rescore-reason" className="input" minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} required />
+        </Field>
+        <div>
+          <Button type="submit" variant="primary" disabled={busy || !elevated || !submissionId.trim() || reason.trim().length < 3}>
+            {busy ? 'Requesting' : 'Request rescore'}
+          </Button>
+          <span className="muted small" style={{ marginLeft: 10 }}>
+            Audited as scoring.rescore_requested; the ledger stays append-only.
+          </span>
+        </div>
+      </form>
     </Panel>
   )
 }
@@ -969,7 +1146,8 @@ function ReviewerWorkloadSection() {
 
 /* ---------------- operator kill switches (REM-036) ---------------- */
 
-function OperatorKillSwitchesSection() {
+function OperatorKillSwitchesSection({ role }: { role: Role | null }) {
+  const isAdmin = role === 'admin'
   const queryClient = useQueryClient()
   const [stepUpUntil, setStepUpUntil] = useState<number | null>(null)
   const { nowMs } = useStepUpWindow(stepUpUntil)
@@ -980,6 +1158,10 @@ function OperatorKillSwitchesSection() {
     queryKey: ['admin-ops-flags'],
     queryFn: () => api<{ flags: FeatureFlag[] }>('/v1/ops/flags'),
     refetchInterval: 15_000,
+    // R4-M3: the flip route (POST /v1/admin/ops/flags/{name}) is admin-only
+    // (admin_step_up_verified); keep the read disabled for other roles too so
+    // the panel fires nothing the operator cannot act on.
+    enabled: isAdmin,
   })
 
   async function flip(name: string, enabled: boolean) {
@@ -1000,6 +1182,17 @@ function OperatorKillSwitchesSection() {
     } finally {
       setBusy(null)
     }
+  }
+
+  // R4-M3: the flip route (POST /v1/admin/ops/flags/{name}) is admin-only
+  // (admin_step_up_verified), so organizers would only ever see controls that
+  // 403; render the muted explanation instead of the panel body.
+  if (!isAdmin) {
+    return (
+      <Panel exhibit="EX-11" title="Operator kill switches">
+        <p className="muted small">Kill switch changes require an administrator. Runtime feature flags stay read-only for organizers; ask an administrator to flip a flag (audited, step-up protected).</p>
+      </Panel>
+    )
   }
 
   return (
@@ -1121,14 +1314,10 @@ export function LevelOperationsSection({ eventId, role }: { eventId: string; rol
   const [optionForm, setOptionForm] = useState<RepoOptionForm>(EMPTY_OPTION_FORM)
   const [overrideForms, setOverrideForms] = useState<Record<string, OverrideForm>>({})
 
-  // Same query key as LiveOpsSection (one shared fetch); the stage rows
-  // here additionally read kind and ordinal from the same payload.
-  const liveQ = useQuery({
-    queryKey: ['admin-live', eventId],
-    queryFn: () => api<{ stages: LiveStageRow[] }>(`/v1/admin/events/${eventId}/live`),
-    refetchInterval: 15_000,
-    enabled: canOperate,
-  })
+  // Shared observer (see useAdminLive): one queryFn, one polling contract.
+  // The component body still returns null when !canOperate, and the fetch
+  // itself is driven by the always-mounted LiveOpsSection observer.
+  const liveQ = useAdminLive(eventId, 5_000)
   const progressQ = useQuery({
     queryKey: ['admin-level-progress', eventId],
     queryFn: () => api<AdminProgressResponse>(`/v1/admin/events/${eventId}/progress`),
@@ -1455,7 +1644,7 @@ export function LevelOperationsSection({ eventId, role }: { eventId: string; rol
                         </thead>
                         <tbody>
                           {t.members.map((m) => (
-                            <tr key={m.name}>
+                            <tr key={m.user_id ?? m.name}>
                               <td>{m.name}</td>
                               <td className="mono small">{m.pointer ? `L${m.pointer.level_no} ${m.pointer.node}` : 'not started'}</td>
                               {levelNos.map((n) => (
@@ -1534,35 +1723,24 @@ export function LevelOperationsSection({ eventId, role }: { eventId: string; rol
 
 export default function AdminDashboard() {
   const { user } = useAuth()
-  const eventsQ = useQuery({
-    queryKey: ['admin-events'],
-    queryFn: () => api<{ events: AdminEvent[] }>('/v1/admin/events'),
-  })
-  const [eventId, setEventId] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!eventId && eventsQ.data && eventsQ.data.events.length > 0) {
-      setEventId(eventsQ.data.events[0].id)
-    }
-  }, [eventsQ.data, eventId])
-
-  const selected = useMemo(
-    () => eventsQ.data?.events.find((e) => e.id === eventId) ?? null,
-    [eventsQ.data, eventId],
-  )
+  // Event context (F2): one shared selection drives the shell chip, this
+  // picker and every event-scoped section. The provider owns the persisted
+  // -> live -> first default, so there is no page-local pickDefaultEvent
+  // effect; onCreated below still selects the just-created event (R4-M2).
+  const { events, event: selected, eventId, selectCreatedEvent, setEventId, isLoading: eventsLoading, isError: eventsError } = useSelectedEvent()
 
   return (
     <div className="stack-lg">
       <header style={{ display: 'grid', gap: 8 }}>
         <span className="exhibit-num">OPERATIONS</span>
         <h1 className="display" style={{ margin: 0, fontSize: 'clamp(1.6rem, 4vw, 2.4rem)' }}>Organizer console</h1>
-        {eventsQ.data && eventsQ.data.events.length > 0 && (
+        {events.length > 0 && (
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
             <div className="field" style={{ width: 320, maxWidth: '100%' }}>
               <label className="field-label" htmlFor="event-picker">Active event</label>
               <div className="select-wrap">
-                <select id="event-picker" className="select" value={eventId ?? ''} onChange={(e) => setEventId(e.target.value)}>
-                  {eventsQ.data.events.map((e) => (
+                <select id="event-picker" className="select" value={eventId} onChange={(e) => setEventId(e.target.value)}>
+                  {events.map((e) => (
                     <option key={e.id} value={e.id}>{e.name} ({e.status})</option>
                   ))}
                 </select>
@@ -1575,12 +1753,12 @@ export default function AdminDashboard() {
             )}
           </div>
         )}
-        {eventsQ.data && eventsQ.data.events.length === 0 && (
+        {!eventsLoading && !eventsError && events.length === 0 && (
           <p className="muted small">No events exist yet. Create one below to unlock the rest of the console.</p>
         )}
       </header>
 
-      <EventsSection selectedId={eventId} onCreated={() => undefined} />
+      <EventsSection selectedId={eventId} onCreated={selectCreatedEvent} />
 
       {eventId ? (
         <>
@@ -1589,15 +1767,16 @@ export default function AdminDashboard() {
           <ReadinessSection eventId={eventId} />
           <ExportsSection eventId={eventId} />
         </>
-      ) : eventsQ.data ? (
+      ) : !eventsLoading && !eventsError ? (
         <EmptyState title="Select or create an event" note="Live ops, readiness and exports operate on one event at a time." />
       ) : null}
 
       <AuditSection />
       <DisputesSection />
+      <RescoreSection />
       <SystemHealthSection />
       <ReviewerWorkloadSection />
-      <OperatorKillSwitchesSection />
+      <OperatorKillSwitchesSection role={user?.role ?? null} />
     </div>
   )
 }

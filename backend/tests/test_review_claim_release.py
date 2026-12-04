@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from app.db import app_session
+from app.routers.review import CLAIM_TIMEOUT_MIN
 from conftest import login
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -122,6 +123,13 @@ def _publish_stage(stage_id: str) -> None:
         )
 
 
+def _stale_claim_ts() -> datetime:
+    """Fresher than a hardcoded date can ever be: now minus the claim timeout
+    minus a minute, so the staleness premise holds on any test clock (the old
+    datetime(2026, 1, 1) fixtures only passed by accident of the calendar)."""
+    return datetime.now(UTC) - timedelta(minutes=CLAIM_TIMEOUT_MIN + 1)
+
+
 def _release_audit_count(item_id: str) -> int:
     with app_session() as s:
         return int(
@@ -172,7 +180,7 @@ def test_release_by_current_claimer_returns_item_to_open(client):
         headers={"X-Request-Id": request_id},
     )
     assert response.status_code == 200, response.text
-    assert response.json() == {"ok": True}
+    assert response.json() == {"ok": True, "released": True}
 
     with app_session() as s:
         item = (
@@ -262,7 +270,7 @@ def test_release_without_active_claim_is_idempotent(client):
         headers={"X-Request-Id": "release-idempotent-noop"},
     )
     assert response.status_code == 200, response.text
-    assert response.json() == {"ok": True}
+    assert response.json() == {"ok": True, "released": False}
 
     state = _item_state(fixture["item_id"])
     assert state["status"] == "open"
@@ -297,7 +305,7 @@ def test_repeat_release_after_success_is_safe(client):
         json={"reason": "Second release reason."},
     )
     assert second.status_code == 200, second.text
-    assert second.json() == {"ok": True}
+    assert second.json() == {"ok": True, "released": False}
 
     state = _item_state(fixture["item_id"])
     assert state["status"] == "open"
@@ -379,9 +387,27 @@ def test_release_requires_reason(client, body, code):
     assert _release_audit_count(fixture["item_id"]) == 0
 
 
+def test_release_reason_accepted_boundaries(client):
+    """R4 gap: the 3 and 500 character boundaries are ACCEPTED, not just their
+    2 and 501 neighbours pinned by test_release_requires_reason."""
+    context = _review_context()
+    for reason in ("abc", "x" * 500, "  padded but valid  "):
+        fixture = _insert_review_item(context)
+        reviewer = _authenticated_client(client, "reviewer1@example.com")
+        assert _claim(reviewer, fixture["item_id"]).status_code == 200
+
+        response = reviewer.post(f"/v1/review/items/{fixture['item_id']}/release", json={"reason": reason})
+
+        assert response.status_code == 200, response.text
+        assert response.json() == {"ok": True, "released": True}
+        state = _item_state(fixture["item_id"])
+        assert state["status"] == "open" and state["claimed_by"] is None
+        assert _release_audit_count(fixture["item_id"]) == 1
+
+
 def test_expired_own_claim_can_still_be_released(client):
     context = _review_context()
-    stale = datetime(2026, 1, 1, tzinfo=UTC)
+    stale = _stale_claim_ts()
     fixture = _insert_review_item(context, status="claimed", claimed_by=str(context["reviewer_id"]), claimed_at=stale)
     reviewer = _authenticated_client(client, "reviewer1@example.com")
 
@@ -400,7 +426,7 @@ def test_expired_own_claim_can_still_be_released(client):
 
 def test_expired_foreign_claim_cannot_be_released_by_another_reviewer(client):
     context = _review_context()
-    stale = datetime(2026, 1, 1, tzinfo=UTC)
+    stale = _stale_claim_ts()
     fixture = _insert_review_item(context, status="claimed", claimed_by=str(context["reviewer_id"]), claimed_at=stale)
     reviewer_two = _authenticated_client(client, "reviewer2@example.com")
 
@@ -450,7 +476,7 @@ def test_release_after_takeover_is_forbidden_for_original_claimer(client):
     the ORIGINAL claimer must not be able to release the item (ownership moved
     with the takeover; only the new claimer may release)."""
     context = _review_context()
-    stale = datetime(2026, 1, 1, tzinfo=UTC)
+    stale = _stale_claim_ts()
     fixture = _insert_review_item(context, status="claimed", claimed_by=str(context["reviewer_id"]), claimed_at=stale)
     reviewer_one = _authenticated_client(client, "reviewer1@example.com")
     reviewer_two = _authenticated_client(client, "reviewer2@example.com")
@@ -480,3 +506,191 @@ def test_release_after_takeover_is_forbidden_for_original_claimer(client):
     state = _item_state(fixture["item_id"])
     assert state["status"] == "open" and state["claimed_by"] is None
     assert _release_audit_count(fixture["item_id"]) == 1
+
+
+def test_terminal_decision_clears_preempted_sibling_claim(client):
+    """PDF-MIN-5: deciding one item of a two-item submission closes the sibling
+    item; the close-all UPDATE must also clear the sibling claimed_by /
+    claimed_at so a preempted claimer does not linger as a phantom owner."""
+    context = _review_context()
+    fixture = _insert_review_item(context)
+    with app_session() as s:
+        reviewer_two_id = str(
+            s.execute(text("SELECT id FROM app.users WHERE email = 'reviewer2@example.com'")).scalar_one()
+        )
+        sibling_id = str(uuid.uuid4())
+        s.execute(
+            text(
+                "INSERT INTO app.review_items "
+                "(id, submission_id, status, claimed_by, claimed_at, priority, reason, created_at) VALUES "
+                "(CAST(:id AS uuid), CAST(:sub AS uuid), 'claimed', CAST(:cb AS uuid), now(), 5, "
+                "'PLAUSIBLE_UNMATCHED', now())"
+            ),
+            {"id": sibling_id, "sub": fixture["submission_id"], "cb": reviewer_two_id},
+        )
+    reviewer = _authenticated_client(client, "reviewer1@example.com")
+    assert _claim(reviewer, fixture["item_id"]).status_code == 200
+
+    decision = reviewer.post(
+        f"/v1/review/items/{fixture['item_id']}/decision",
+        json={"decision": "accept_full", "rubric": {}},
+    )
+    assert decision.status_code == 200, decision.text
+
+    with app_session() as s:
+        row = s.execute(
+            text("SELECT status, claimed_by, claimed_at FROM app.review_items WHERE id = CAST(:i AS uuid)"),
+            {"i": sibling_id},
+        ).one()
+    assert row.status == "decided"
+    assert row.claimed_by is None
+    assert row.claimed_at is None
+
+
+def test_claim_and_release_preserve_matched_auto_submission_status(client):
+    """Review round 3 (m1): claim must flip ONLY needs_review -> in_review.
+
+    A matched_auto submission (CTF flag matched, auto_accept_confirm item
+    pending) used to be relabeled in_review by ANY claim and then landed in
+    needs_review after the release - the release revert cannot restore a
+    state the claim overwrote. The claim is now conditional, so the whole
+    claim -> release cycle leaves the submission exactly where it was."""
+    context = _review_context()
+    fixture = _insert_review_item(context)
+    submission_id = fixture["submission_id"]
+    with app_session() as s:
+        s.execute(
+            text("UPDATE app.submissions SET status='matched_auto' WHERE id = CAST(:s AS uuid)"),
+            {"s": submission_id},
+        )
+    reviewer = _authenticated_client(client, "reviewer1@example.com")
+    assert _claim(reviewer, fixture["item_id"]).status_code == 200
+    state = _item_state(fixture["item_id"])
+    assert state["status"] == "claimed"
+    assert state["submission_status"] == "matched_auto", "claim must not relabel a matched_auto submission"
+    release = reviewer.post(
+        f"/v1/review/items/{fixture['item_id']}/release",
+        json={"reason": "Done inspecting, returning to the pool."},
+    )
+    assert release.status_code == 200, release.text
+    assert release.json() == {"ok": True, "released": True}
+    state = _item_state(fixture["item_id"])
+    assert state["status"] == "open"
+    assert state["claimed_by"] is None
+    assert state["submission_status"] == "matched_auto", "release must restore the pre-claim status"
+
+
+def test_claim_writes_audit_row_with_stale_takeover_flag(client):
+    """Review round 3 (m2): claim (fresh and stale takeover) is audited like
+    release and decide, so the claim -> release -> reclaim lifecycle has a
+    complete audit trail. The silent >10-minute takeover is flagged."""
+    context = _review_context()
+    reviewer = _authenticated_client(client, "reviewer1@example.com")
+
+    fresh = _insert_review_item(context)
+    assert _claim(reviewer, fresh["item_id"]).status_code == 200
+    with app_session() as s:
+        row = (
+            s.execute(
+                text("SELECT action, details FROM audit.entries WHERE action = 'review.claimed' AND entity_id = :i"),
+                {"i": fresh["item_id"]},
+            )
+            .mappings()
+            .one()
+        )
+    assert row["details"]["took_over_stale"] is False
+    assert row["details"]["submission_id"] == fresh["submission_id"]
+
+    # a claim older than CLAIM_TIMEOUT_MIN may be taken over silently; the
+    # takeover must leave the same audit row with the flag set. The stale
+    # claimer must be a DIFFERENT reviewer, or the claim takes the
+    # idempotent re-claim path and writes no audit row.
+    from datetime import timedelta
+
+    with app_session() as s:
+        stale_claimer = str(
+            s.execute(text("SELECT id FROM app.users WHERE email = 'reviewer2@example.com'")).scalar_one()
+        )
+    stale = _insert_review_item(
+        context,
+        status="claimed",
+        claimed_by=stale_claimer,
+        claimed_at=datetime.now(UTC) - timedelta(minutes=30),
+    )
+    assert _claim(reviewer, stale["item_id"]).status_code == 200
+    with app_session() as s:
+        row = (
+            s.execute(
+                text("SELECT details FROM audit.entries WHERE action = 'review.claimed' AND entity_id = :i"),
+                {"i": stale["item_id"]},
+            )
+            .mappings()
+            .one()
+        )
+    assert row["details"]["took_over_stale"] is True
+
+
+def test_queue_status_filter_rejects_unknown_values(client):
+    """Review round 3 (nit 7): a typo in the queue status filter must 422,
+    not return a silent empty page."""
+    reviewer = _authenticated_client(client, "reviewer1@example.com")
+    bad = reviewer.get("/v1/review/queue", params={"status": "claimed_by_me"})
+    assert bad.status_code == 422, bad.text
+    assert "status" in bad.json()["error"]["details"]
+    ok = reviewer.get("/v1/review/queue", params={"status": "decided"})
+    assert ok.status_code == 200, ok.text
+    assert "items" in ok.json()
+
+
+def _insert_sibling_review_item(context: dict, submission_id: str, *, priority: int = 5) -> str:
+    """Add a second review item on an existing submission (two-item fixture)."""
+    item_id = str(uuid.uuid4())
+    with app_session() as s:
+        s.execute(
+            text(
+                "INSERT INTO app.review_items "
+                "(id, submission_id, status, claimed_by, claimed_at, priority, reason, created_at) VALUES "
+                "(CAST(:id AS uuid), CAST(:submission AS uuid), 'open', NULL, NULL, :priority, "
+                "'PLAUSIBLE_UNMATCHED', now())"
+            ),
+            {"id": item_id, "submission": submission_id, "priority": priority},
+        )
+    return item_id
+
+
+def test_release_with_sibling_claim_keeps_submission_in_review(client):
+    """Merge-hardening regression (upstream sibling guard): with two review
+    items on one submission, releasing one claimed item must not stomp the
+    in_review state another reviewer's live claim relies on; releasing the
+    LAST claimed item reverts the submission to needs_review."""
+    context = _review_context()
+    reviewer1 = _authenticated_client(client, "reviewer1@example.com")
+    reviewer2 = _authenticated_client(client, "reviewer2@example.com")
+
+    first = _insert_review_item(context)  # creates the submission + item A (open)
+    submission_id = first["submission_id"]
+    second_id = _insert_sibling_review_item(context, submission_id)  # item B
+
+    claimed_a = _claim(reviewer1, first["item_id"])
+    assert claimed_a.status_code == 200, claimed_a.text
+    claimed_b = _claim(reviewer2, second_id)
+    assert claimed_b.status_code == 200, claimed_b.text
+    # both claims live: the submission sits in in_review (needs_review flipped once)
+    assert _item_state(first["item_id"])["submission_status"] == "in_review"
+
+    # release the sibling (B) while A is still claimed: submission stays in_review
+    released = reviewer2.post(f"/v1/review/items/{second_id}/release", json={"reason": "Handing item back."})
+    assert released.status_code == 200, released.text
+    assert released.json() == {"ok": True, "released": True}
+    sibling_state = _item_state(second_id)
+    assert sibling_state["status"] == "open"
+    assert sibling_state["claimed_by"] is None
+    assert sibling_state["submission_status"] == "in_review"
+    assert _item_state(first["item_id"])["status"] == "claimed"
+
+    # releasing the last claimed item reverts the submission
+    released = reviewer1.post(f"/v1/review/items/{first['item_id']}/release", json={"reason": "Handing item back."})
+    assert released.status_code == 200, released.text
+    final_state = _item_state(first["item_id"])
+    assert final_state["status"] == "open"
+    assert final_state["submission_status"] == "needs_review"

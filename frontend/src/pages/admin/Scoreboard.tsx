@@ -11,7 +11,9 @@
 //
 // Standings come from the real leaderboard snapshots (GET /v1/leaderboard/{stage_id},
 // staff-readable) written by the publication path. The append-only ledger itself is
-// exportable under live operations; nothing in this page writes local storage.
+// exportable under live operations; the page keeps no score state of its own, and the
+// only local-storage write it can trigger is the event id the shared SelectedEvent
+// provider persists for the selection made below.
 
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -20,12 +22,10 @@ import { api, ApiRequestError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import type {
   AdjustmentResponse,
-  AdminEvent,
   AdminTeam,
   LeaderboardResponse,
   LiveStage,
   LiveStageRow,
-  LiveOps,
   RescoreResponse,
   Role,
 } from '../../lib/types'
@@ -41,6 +41,9 @@ import {
   StatusChip,
 } from '../../ui/components'
 import { adminErrorText, needsStepUp, StepUpGateHint, StepUpPanel, useStepUpWindow } from '../../components/StepUp'
+import { pointsInputValid } from '../../admin/helpers'
+import { useSelectedEvent } from '../../admin/SelectedEvent'
+import { LIVE_POLL_MS, useAdminLive } from '../../admin/useAdminLive'
 
 const LIVE_STAGES: LiveStageRow[] = []
 
@@ -66,15 +69,11 @@ export function postRescore(submissionId: string, reason: string): Promise<Resco
 
 export default function AdminScoreboard() {
   const { user } = useAuth()
-  const eventsQ = useQuery({
-    queryKey: ['admin-events'],
-    queryFn: () => api<{ events: AdminEvent[] }>('/v1/admin/events'),
-  })
-  const [eventId, setEventId] = useState('')
-
-  useEffect(() => {
-    if (!eventId && eventsQ.data?.events.length) setEventId(eventsQ.data.events[0].id)
-  }, [eventsQ.data, eventId])
+  // F2 (issue #106): the selection is shared, so this page scores exactly the
+  // event the shell chip and the sidebar picker show. The provider owns the
+  // events list query and R4-M2's default (persisted id, then the live event,
+  // then the newest); a deliberate pick here is pinned and persisted there.
+  const { events, eventId, setEventId, isLoading: eventsLoading, isError: eventsError } = useSelectedEvent()
 
   return (
     <div className="stack-lg">
@@ -94,15 +93,14 @@ export default function AdminScoreboard() {
         <div className="select-wrap">
           <select id="scoreboard-event" className="select" value={eventId} onChange={(e) => setEventId(e.target.value)}>
             <option value="">Select event</option>
-            {(eventsQ.data?.events ?? []).map((e) => (
+            {events.map((e) => (
               <option key={e.id} value={e.id}>{e.name} ({e.status})</option>
             ))}
           </select>
         </div>
       </div>
-      {eventsQ.isLoading && <LoadingShell label="Loading events" />}
-      {eventsQ.isError && <ErrorBanner error={eventsQ.error} onRetry={() => void eventsQ.refetch()} />}
-      {eventsQ.data && eventsQ.data.events.length === 0 && (
+      {eventsLoading && <LoadingShell label="Loading events" />}
+      {!eventsLoading && !eventsError && events.length === 0 && (
         <EmptyState title="No events yet" note="Create an event under live operations before scoring." />
       )}
 
@@ -120,11 +118,10 @@ export default function AdminScoreboard() {
 /* ---------- published standings ---------- */
 
 export function SnapshotSection({ eventId }: { eventId: string }) {
-  const liveQ = useQuery({
-    queryKey: ['admin-live', eventId],
-    queryFn: () => api<LiveOps>(`/v1/admin/events/${eventId}/live`),
-    refetchInterval: 15_000,
-  })
+  // Round 3 follow-up (nit 9 class): shared observer hook - this page's two
+  // sections previously declared the same cache key with different queryFn
+  // casts and polling contracts.
+  const liveQ = useAdminLive(eventId)
   const stages = liveQ.data?.stages ?? LIVE_STAGES
   const [stageId, setStageId] = useState('')
   // Derived default (no effect): the first stage stays selected until the
@@ -149,7 +146,7 @@ export function SnapshotSection({ eventId }: { eventId: string }) {
       actions={
         <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
           {boardQ.data?.version !== undefined && <Chip tone="muted">v{boardQ.data.version}</Chip>}
-          <Chip tone="signal">auto-refresh 15s</Chip>
+          <Chip tone="signal">{`auto-refresh ${LIVE_POLL_MS / 1000}s`}</Chip>
         </span>
       }
     >
@@ -249,10 +246,7 @@ export function AdjustmentSection({ eventId, role }: { eventId: string; role: Ro
   const [stepUpUntil, setStepUpUntil] = useState<number | null>(null)
   const { nowMs, elevated } = useStepUpWindow(stepUpUntil)
 
-  const liveQ = useQuery({
-    queryKey: ['admin-live', eventId],
-    queryFn: () => api<{ stages: LiveStageRow[] }>(`/v1/admin/events/${eventId}/live`),
-  })
+  const liveQ = useAdminLive(eventId)
   const teamsQ = useQuery({
     queryKey: ['admin-teams', eventId],
     queryFn: () => api<{ teams: AdminTeam[] }>(`/v1/admin/events/${eventId}/teams`),
@@ -267,16 +261,19 @@ export function AdjustmentSection({ eventId, role }: { eventId: string; role: Ro
   const effectiveStageId = stages.some((s) => s.id === form.stage_id) ? form.stage_id : (stages[0]?.id ?? '')
   const effectiveTeamId = teams.some((t) => t.id === form.team_id) ? form.team_id : (teams[0]?.id ?? '')
 
+  // ManualAdjustmentIn (backend): nonzero points, +/-10000, two decimals
+  // (MAJ-6); the bounds are encoded here, not in the helper.
+  const pointsOk = pointsInputValid(form.points, { min: -10000, max: 10000, requireNonZero: true })
   const pointsNum = Number(form.points)
-  const pointsOk =
-    form.points.trim() !== '' &&
-    !Number.isNaN(pointsNum) &&
-    pointsNum !== 0 &&
-    Math.abs(pointsNum) <= 10000 &&
-    Math.round(pointsNum * 100) === pointsNum * 100
   const reasonOk = form.reason.trim().length >= 3 && form.reason.trim().length <= 1000
 
   async function apply() {
+    // PDF-MIN-13: elevation is re-checked inside the single code path; the
+    // disabled ConfirmButton alone does not stop an Enter-key form submit.
+    if (!elevated) {
+      setError('Confirm your password in the step-up panel before appending a manual adjustment.')
+      return
+    }
     if (!pointsOk || !reasonOk || !effectiveStageId || !effectiveTeamId) return
     setBusy(true)
     setError(null)
@@ -428,6 +425,12 @@ export function RescoreSection({ eventId, role }: { eventId: string; role: Role 
   const reasonOk = reason.trim().length >= 3 && reason.trim().length <= 500
 
   async function queue() {
+    // PDF-MIN-13: same in-path elevation check as apply(); the disabled
+    // ConfirmButton alone does not stop an Enter-key form submit.
+    if (!elevated) {
+      setError('Confirm your password in the step-up panel before queueing a rescore.')
+      return
+    }
     setBusy(true)
     setError(null)
     setNotice(null)

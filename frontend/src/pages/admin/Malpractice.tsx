@@ -16,14 +16,13 @@
 // moves the incident to action_taken; the backend reports snapshot_refresh_queued
 // when the stage is already published.
 
-import { useEffect, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiRequestError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import {
   SEVERITIES,
   STATUSES,
-  type AdminEvent,
   type AdminTeam,
   type IncidentDetail,
   type IncidentSeverity,
@@ -47,6 +46,9 @@ import {
   StatusChip,
 } from '../../ui/components'
 import { Modal } from '../../admin/ui'
+import { useSelectedEvent } from '../../admin/SelectedEvent'
+import { PAGE_SIZES, pointsInputValid } from '../../admin/helpers'
+import { LIVE_POLL_MS } from '../../admin/useAdminLive'
 import { adminErrorText, needsStepUp, StepUpGateHint, StepUpPanel, useStepUpWindow } from '../../components/StepUp'
 
 /* Incident status machine exactly as admin_malpractice.py enforces it
@@ -119,16 +121,13 @@ export function postIncidentPenalty(
 
 export default function AdminMalpractice() {
   const { user } = useAuth()
-  const eventsQ = useQuery({
-    queryKey: ['admin-events'],
-    queryFn: () => api<{ events: AdminEvent[] }>('/v1/admin/events'),
-  })
-  const [eventId, setEventId] = useState('')
+  // Event context (F2): the selection is owned by the shell's
+  // SelectedEventProvider (persisted per browser, resolved to the persisted
+  // id, then the live event, then the newest), so this page, the AdminShell
+  // header chip and the other admin pages all follow one event instead of
+  // each resolving a private default from its own events query.
+  const { events, eventId, setEventId, isLoading: eventsLoading, isError: eventsError } = useSelectedEvent()
   const [tab, setTab] = useState<'incidents' | 'audit'>('incidents')
-
-  useEffect(() => {
-    if (!eventId && eventsQ.data?.events.length) setEventId(eventsQ.data.events[0].id)
-  }, [eventsQ.data, eventId])
 
   return (
     <div className="stack-lg">
@@ -148,15 +147,14 @@ export default function AdminMalpractice() {
         <div className="select-wrap">
           <select id="malpractice-event" className="select" value={eventId} onChange={(e) => setEventId(e.target.value)}>
             <option value="">Select event</option>
-            {(eventsQ.data?.events ?? []).map((e) => (
+            {events.map((e) => (
               <option key={e.id} value={e.id}>{e.name} ({e.status})</option>
             ))}
           </select>
         </div>
       </div>
-      {eventsQ.isLoading && <LoadingShell label="Loading events" />}
-      {eventsQ.isError && <ErrorBanner error={eventsQ.error} onRetry={() => void eventsQ.refetch()} />}
-      {eventsQ.data && eventsQ.data.events.length === 0 && (
+      {eventsLoading && <LoadingShell label="Loading events" />}
+      {!eventsLoading && !eventsError && events.length === 0 && (
         <EmptyState title="No events yet" note="Create an event under live operations before reviewing incidents." />
       )}
 
@@ -195,32 +193,43 @@ export function IncidentsSection({ eventId, role }: { eventId: string; role: Rol
     queryFn: () => api<{ teams: AdminTeam[] }>(`/v1/admin/events/${eventId}/teams`),
     enabled: canView,
   })
-  const incidentsQ = useQuery({
+  // R4-M4: offset-paginated incidents (the backend accepts limit 1..100 and
+  // answers { incidents, total, limit, offset }). Pages accumulate like the
+  // disputes panel on the operations page; changing a filter builds a new
+  // key, which resets the accumulation. The first-page URL stays
+  // ?limit=50; offset is appended only from the second page on.
+  const incidentsQ = useInfiniteQuery({
     queryKey: ['admin-incidents', eventId, typeFilter, statusFilter, sevFilter, teamFilter],
-    queryFn: () => {
+    queryFn: ({ pageParam }) => {
       const params = new URLSearchParams()
       if (typeFilter) params.set('type', typeFilter)
       if (statusFilter) params.set('status', statusFilter)
       if (sevFilter) params.set('severity', sevFilter)
       if (teamFilter) params.set('team_id', teamFilter)
-      params.set('limit', '50')
+      params.set('limit', String(PAGE_SIZES.incidents))
+      if (pageParam > 0) params.set('offset', String(pageParam))
       const qs = params.toString()
       return api<IncidentsResponse>(`/v1/admin/events/${eventId}/incidents${qs ? `?${qs}` : ''}`)
     },
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) =>
+      lastPage.offset + lastPage.incidents.length < lastPage.total
+        ? lastPage.offset + lastPage.incidents.length
+        : undefined,
     refetchInterval: 15_000,
     enabled: canView,
   })
 
   if (!canView) return null
 
-  const incidents = incidentsQ.data?.incidents ?? []
-  const total = incidentsQ.data?.total ?? 0
+  const incidents = incidentsQ.data?.pages.flatMap((page) => page.incidents) ?? []
+  const total = incidentsQ.data?.pages[0]?.total ?? 0
   const typeLabel = (value: string) => typesQ.data?.types.find((t) => t.value === value)?.label ?? value
 
   return (
     <Panel
       title="Incidents"
-      actions={<Chip tone="muted">auto-refresh 15s</Chip>}
+      actions={<Chip tone="muted">{`auto-refresh ${LIVE_POLL_MS / 1000}s`}</Chip>}
     >
       <div className="admin-toolbar">
         <div className="select-wrap">
@@ -294,11 +303,21 @@ export function IncidentsSection({ eventId, role }: { eventId: string; role: Rol
           </table>
         </div>
       )}
-      {incidentsQ.data && incidents.length > 0 && (
-        <p className="muted small" style={{ marginTop: 10 }}>
-          Showing {incidents.length} of {total} for the current filters. The server enforces the status machine
-          (new to under review to confirmed or dismissed to action taken).
-        </p>
+      {incidents.length > 0 && (
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
+          <span className="muted small">
+            Showing {incidents.length} of {total} for the current filters. The server enforces the status machine
+            (new to under review to confirmed or dismissed to action taken).
+          </span>
+          {/* R4-M4: offset-based Load more; disabled while the next page is
+              in flight, hidden once every row is loaded. */}
+          {incidentsQ.hasNextPage && (
+            <Button size="sm" disabled={incidentsQ.isFetchingNextPage} onClick={() => void incidentsQ.fetchNextPage()}>
+              {incidentsQ.isFetchingNextPage ? 'Loading' : 'Load more'}
+            </Button>
+          )}
+          {!incidentsQ.hasNextPage && incidentsQ.data && <span className="muted small">All {total} loaded</span>}
+        </div>
       )}
 
       {openId && <IncidentDetailModal incidentId={openId} role={role} onClose={() => setOpenId(null)} />}
@@ -370,6 +389,9 @@ export function IncidentDetailModal({
       // The contract only carries severity alongside a status write; the
       // backend accepts a same-status PATCH, which is what a pure severity
       // change uses. The server keeps enforcing the vocabulary.
+      // Q10 (intentional, no product change): no confirmation dialog before a
+      // severity edit; the write is audited with actor and previous state and
+      // is reversible through this same control.
       await setIncidentStatus(incidentId, q.data.status, severityChoice)
       setNotice(`Severity set to ${severityChoice}.`)
       setSeverityChoice('')
@@ -422,8 +444,10 @@ export function IncidentDetailModal({
       const res = await postIncidentPenalty(incidentId, { amount, reason: penaltyReason.trim() })
       setPenaltyReason('')
       setPenaltyAmount('5')
+      // PDF-NIT-15: the ledger entry is negative, so phrase the magnitude with
+      // its direction instead of printing "-5 points applied".
       setNotice(
-        `Penalty of ${res.penalty_points} points applied; the incident moved to ${statusLabel(res.status)}.` +
+        `Penalty of ${Math.abs(res.penalty_points)} points deducted; the incident moved to ${statusLabel(res.status)}.` +
           (res.snapshot_refresh_queued ? ' A public leaderboard snapshot refresh was queued.' : ''),
       )
       await refresh()
@@ -434,13 +458,9 @@ export function IncidentDetailModal({
     }
   }
 
-  const amountNum = Number(penaltyAmount)
-  const amountOk =
-    penaltyAmount.trim() !== '' &&
-    !Number.isNaN(amountNum) &&
-    amountNum > 0 &&
-    amountNum <= PENALTY_MAX &&
-    Math.round(amountNum * 100) === amountNum * 100
+  // PenaltyIn (backend): amount > 0, le 99999999.99, two decimals (MAJ-6);
+  // the 0.01 floor already excludes zero.
+  const amountOk = pointsInputValid(penaltyAmount, { min: 0.01, max: PENALTY_MAX })
   const reasonOk = penaltyReason.trim().length >= 1 && penaltyReason.trim().length <= 2000
   const incident = q.data
 
@@ -494,7 +514,9 @@ export function IncidentDetailModal({
                   {statusLabel(s)}
                 </Button>
               ))}
-              <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+              {/* PDF-NIT-21: div wrapper - a span illegally nested the
+                  block-level .select-wrap div inside an inline element. */}
+              <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                 <div className="select-wrap">
                   <select
                     className="select"
@@ -509,7 +531,7 @@ export function IncidentDetailModal({
                 <Button size="sm" disabled={busy !== null || !severityChoice} onClick={() => void updateSeverity()}>
                   Update severity
                 </Button>
-              </span>
+              </div>
             </div>
             <p className="muted small" style={{ marginTop: 6, marginBottom: 0 }}>
               The server records the actor and the previous state on every transition.
@@ -665,15 +687,30 @@ const RELATED_ACTION_PREFIXES = ['incident.', 'malpractice.', 'scoring.']
 
 export function IncidentAuditSection() {
   const [scope, setScope] = useState<'related' | 'all'>('related')
+  // Ask the server for each related action family independently. Filtering a
+  // single mixed 100-row window can hide older incident/scoring activity when
+  // high-volume telemetry occupies the newest rows.
   const q = useQuery({
-    queryKey: ['admin-audit', 100],
-    queryFn: () => api<{ entries: { seq: number; ts: string; actor_role: string; action: string; entity_type: string; entity_id: string }[]; total: number }>('/v1/admin/audit?limit=100'),
+    queryKey: ['admin-audit', PAGE_SIZES.audit, scope],
+    queryFn: async () => {
+      type AuditEntry = { seq: number; ts: string; actor_role: string; action: string; entity_type: string; entity_id: string }
+      type AuditPage = { entries: AuditEntry[]; total: number; next_cursor?: string | null }
+      const fetchPage = (prefix?: string) => api<AuditPage>(
+        `/v1/admin/audit?limit=${PAGE_SIZES.audit}${prefix ? `&action_prefix=${encodeURIComponent(prefix)}` : ''}`,
+      )
+
+      if (scope === 'all') return fetchPage()
+      const pages = await Promise.all(RELATED_ACTION_PREFIXES.map((prefix) => fetchPage(prefix)))
+      return {
+        entries: pages.flatMap((page) => page.entries).sort((a, b) => b.seq - a.seq),
+        total: pages.reduce((sum, page) => sum + page.total, 0),
+        next_cursor: null,
+      }
+    },
     refetchInterval: 15_000,
   })
 
-  const entries = (q.data?.entries ?? []).filter((e) =>
-    scope === 'all' ? true : RELATED_ACTION_PREFIXES.some((p) => e.action.startsWith(p)),
-  )
+  const entries = q.data?.entries ?? []
 
   return (
     <Panel
@@ -688,8 +725,8 @@ export function IncidentAuditSection() {
       }
     >
       <p className="muted small" style={{ marginTop: 0 }}>
-        Server audit entries for incident, malpractice and scoring actions, newest first. The full log with chain
-        verification lives under live operations.
+        Related mode loads up to 100 newest entries for each server-side action prefix (incident., malpractice.,
+        scoring.) and merges them by sequence. The full log with chain verification lives under live operations.
       </p>
       {q.isLoading && <LoadingShell label="Loading audit trail" />}
       {q.isError && <ErrorBanner error={q.error} onRetry={() => void q.refetch()} />}
@@ -724,8 +761,8 @@ export function IncidentAuditSection() {
         </div>
       )}
       <p className="muted small" style={{ marginTop: 10 }}>
-        Showing the {q.data ? Math.min(100, q.data.total) : 100} most recent tenant entries; adjust the scope above to
-        include every action.
+        Showing {entries.length} of {q.data?.total ?? 0} matching tenant entries
+        {scope === 'related' ? '(up to 100 per action prefix)' : '(latest 100 tenant entries)'}.
       </p>
     </Panel>
   )

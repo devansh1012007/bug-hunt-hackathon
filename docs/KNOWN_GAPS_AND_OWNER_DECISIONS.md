@@ -51,11 +51,27 @@ enforce the blocking ones).
    Owner decision: approve the policy; blocks score finalization; Admin must have the ability to alter the ability to alter the scores .
    and publication.
 3. Final A/B challenge repositories with equivalent ground truth and hidden
-   tests. The shipped Option A (Marina) and Option B (Marina) are clean
-   sources; Option B has no planted defects or flags yet. Two independent
-   reviewers must certify equivalence (difficulty, bug count, severity
-   distribution) after defects are planted, before READY.
-   Owner decision: supply or approve final packages; blocks READY.
+   tests. **Planted and certified on branch `feat/option-b-marina-defects`
+   (2026-12-03, AUD-006 / DEC-2).** Option A (Marina, Node/Express) keeps its
+   generated two-tree build; Option B (Marina, nginx + FastAPI + SQLite) now
+   mirrors the same 22-unit catalog (same codes, tickets, levels, points,
+   categories, root-cause groups, aliases, decoys, hidden tests) via
+   `scripts/challenge_content_option_b.py` -> generated
+   `challenge-app-option-b-injected/` -> `organizer/gt-manifest-option-b.json`,
+   and the seed ingests both (`GT_BUGS_B`, `MARINA_CHALLENGE_DIR_B`), with the
+   shared level ceilings asserting catalog equality. Certified locally: clean
+   A npm test 66/66 and clean B pytest 66/66; injected shipped suites green
+   (18/18 each, default runs) with the full run failing only at the strict
+   search integration test; all 22 hidden tests per option fail on the
+   injected tree and pass on the clean reference; leakage lint clean;
+   `scripts/check_challenge_parity.py` PASS 97/97 on the clean pair AND on the
+   injected pair; the seed scores option B end to end
+   (`test_option_b_lock_scores_a_correct_report`). Remaining before READY: the
+   two-reviewer equivalence sign-off itself (owner decision), CI on the pushed
+   branch, and the timed playtest numbers. The Option A register repair that
+   made the injected gates runnable (stale patch texts + missing shipped-suite
+   blessings) is recorded in commit `5f6111d`.
+   Owner decision: two-reviewer sign-off of the injected packages; blocks READY.
 4. Level 3 side-quest definition. The level is wired end to end but the side
    quest content is organizer input. 
    Owner decision: allow the admin or organizers to add the side quest , side quests are implanted in both Marina, Marina they will be part of repo ; blocks
@@ -76,16 +92,19 @@ enforce the blocking ones).
    Levels 3-4, an isolated runner design and capacity review must pass.
    Owner decision: approve or keep disabled; blocks READY only if Run is
    expected on event day.
-9. REM-002 (CRITICAL) evaluator split. The participant API process still
-   holds the GT database credential and serves the admin/GT routes in the
-   same process, so the answer-key boundary is process-level, not only
-   SQL-role-level. Owner: platform owner. Decision: complete the evaluator
-   split before D1 (separate evaluator service with its own credential;
-   participant API runs as `app_api` only); blocks READY. Interim controls:
-   production boot requires `EVALUATOR_SPLIT=1` to acknowledge the
-   pre-split state, role isolation is tested by `tests/test_gt_isolation.py`,
-   and GT writes stay behind step-up (docs/SECURITY_ARCHITECTURE.md
-   section 13).
+9. REM-002 (CRITICAL) evaluator split. RESOLVED IN CODE (Waves 1-4, 2026-12-05;
+   see `docs/implementation/REM-002/ARCHITECTURE.md`): the combined API process
+   was deleted; the participant API (`app.participant_app`) runs as `app_api`
+   only with NO GT credential (fail-closed startup), GT authoring lives in the
+   separate staff API (`admin_api` + `gt_author`), and the evaluator
+   (`evaluator_worker.py`) runs on `evaluator_app` + read-only `gt_reader`.
+   The interim acknowledgment variable was retired and is guarded out of
+   runtime manifests (`scripts/check_no_evaluator_split.sh`). Remaining before
+   the item can be closed: Wave 5 adversarial verification + evidence
+   (`scripts/verify_split.py`), legacy `gt_admin`/`scheduler` revocation after
+   owner sign-off, and the D-003 network-segmentation decision. Owner:
+   platform owner; blocks READY until the Wave 5 evidence lands
+   (docs/SECURITY_ARCHITECTURE.md section 13).
 
 ## Non-blocking (tracked, with owners)
 
