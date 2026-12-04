@@ -230,6 +230,13 @@ def fail(session: Session, job_id: str, error: str, *, now: datetime | None = No
     # backoff run_after), releasing the lease for the next attempt/worker.
     # Backoff run_after is computed from the database clock so a re-queued job
     # stays comparable with the claim path's db_now-based due-check.
+    # PR #72 fix (R5-5, sibling of the BUG-026/F-008 guard in complete()):
+    # both UPDATE branches now carry the lease-ownership predicate
+    # (status='running' AND lease_owner=this worker). A worker whose handler
+    # outlived the lease — the job was re-claimed by worker B while this
+    # worker was still executing — must not flip B's live lease to
+    # 'queued'/'dead' and schedule a re-delivery under B's feet; a rowcount
+    # of 0 is a lost lease, logged and skipped, not an error.
     now = now or db_now(session)
     row = session.execute(
         text("SELECT attempts, max_attempts, payload, kind FROM app.jobs WHERE id=:id FOR UPDATE"),
@@ -239,25 +246,32 @@ def fail(session: Session, job_id: str, error: str, *, now: datetime | None = No
         return
     attempts, max_attempts = int(row.attempts), int(row.max_attempts)
     if attempts >= max_attempts:
-        session.execute(
+        res = session.execute(
             text(
-                "UPDATE app.jobs SET status='dead', last_error=:e, lease_until=NULL, lease_owner=NULL, updated_at=:now WHERE id=:id"
+                "UPDATE app.jobs SET status='dead', last_error=:e, lease_until=NULL, lease_owner=NULL, updated_at=:now "
+                "WHERE id=:id AND status='running' AND lease_owner=:worker"
             ),
-            {"e": error[:2000], "now": now, "id": job_id},
+            {"e": error[:2000], "now": now, "id": job_id, "worker": WORKER_ID},
         )
+        if not (res.rowcount or 0):
+            logger.warning("jobs.fail: lease lost or already turned over for job %s; not marking dead", job_id)
     else:
         backoff = RETRY_BACKOFF_S[min(attempts - 1, len(RETRY_BACKOFF_S) - 1)]
-        session.execute(
+        res = session.execute(
             text(
-                "UPDATE app.jobs SET status='queued', last_error=:e, run_after=:ra, lease_until=NULL, lease_owner=NULL, updated_at=:now WHERE id=:id"
+                "UPDATE app.jobs SET status='queued', last_error=:e, run_after=:ra, lease_until=NULL, lease_owner=NULL, updated_at=:now "
+                "WHERE id=:id AND status='running' AND lease_owner=:worker"
             ),
             {
                 "e": error[:2000],
                 "ra": now + timedelta(seconds=backoff),
                 "now": now,
                 "id": job_id,
+                "worker": WORKER_ID,
             },
         )
+        if not (res.rowcount or 0):
+            logger.warning("jobs.fail: lease lost or already turned over for job %s; not requeueing", job_id)
 
 
 def requeue_expired_leases(session: Session, *, now: datetime | None = None) -> int:
