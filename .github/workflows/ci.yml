@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main, sidequests-wip]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -41,8 +42,10 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       # One cached virtualenv shared by every backend job (quality, each test
-      # shard, e2e). The key tracks the requirements files, so the install runs
-      # once per requirements change instead of eight times per pipeline.
+      # shard, process isolation, e2e). The key tracks the requirements files,
+      # so the install runs once per requirements change instead of eleven
+      # times per pipeline (backend quality + the 8 shard runners +
+      # process isolation + backend e2e each restore it).
       - name: Cache backend virtualenv
         id: backend-venv
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0 (actions/cache)
@@ -136,6 +139,8 @@ jobs:
               tests/test_admin_5_1_followups.py
               tests/test_feature_flags.py tests/test_penalty_snapshot_refresh.py
           - group: auth
+            # DB-4 Wave 3 tenant-email module (PG-gated; this shard applies the
+            # migration chain before pytest, so it is the executor of record).
             tests: >-
               tests/test_auth.py tests/test_auth_http_lifecycle.py
               tests/test_auth_security_primitives.py tests/test_root.py
@@ -185,8 +190,8 @@ jobs:
               tests/test_worker_jobs.py tests/test_worker_flow.py
               tests/test_worker_auto_submit.py
               tests/test_artifact_quota_cleanup.py
-              tests/test_db4_catalog_integrity.py
               tests/test_db4_multi_event_isolation.py
+              tests/test_db4_catalog_integrity.py
           - group: v3.6-execution
             tests: >-
               tests/test_execution_judging.py tests/test_execution_practice.py
@@ -296,11 +301,66 @@ jobs:
           echo "One or more backend test shards did not pass." >&2
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (actions/checkout)
+        # PR #89 review F-4: the guard must run on red suites too (a failed
+        # shard previously skipped every later step, so registration drift
+        # was checked exactly when the guard could never run).
+        if: always()
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 (actions/setup-python)
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: backend/requirements-dev.txt
+      # REM-081: the shard matrix lists test files as literals, so a file
+      # missing from the matrix silently never runs in CI (five files added by
+      # the participant-panel PR and four older ones were all unexecuted).
+      # This guard makes that omission fail the required check instead.
+      - name: Guard - every backend test file must be listed in a shard
+        if: always()
+        # PR #72 fix (R6-5): the membership check is scoped to the
+        # backend-test-shards matrix test lists plus the process-isolation
+        # pytest invocation — a filename that only survives in a comment or a
+        # non-matrix step no longer satisfies the guard. Duplicate listings
+        # (a file executed by two shards) fail too.
+        run: |
+          status=0
+          # every tests/ path named inside the backend-test-shards matrix region
+          # (comment lines are stripped first so a filename that only survives
+          # in a comment does not count as listed)
+          matrix_listed=$(awk '/^  backend-test-shards:/{f=1;next} /^  backend-tests:/{f=0} f' .github/workflows/ci.yml \
+            | grep -v '^[[:space:]]*#' | grep -oE '(^|[[:space:]])tests/test_[A-Za-z0-9_]+\.py' | sed 's/^[[:space:]]*//' | sort)
+          # PR #89 review F-6: fail closed on region drift — a renamed or
+          # inserted job anchor would otherwise widen an extraction region
+          # and count unrelated tests/test_*.py mentions as shard coverage.
+          stray_keys=$(awk '/^  backend-test-shards:/{f=1;next} /^  backend-tests:/{f=0} f' .github/workflows/ci.yml \
+            | grep -E '^  [A-Za-z0-9_-]+:' || true)
+          stray_keys="$stray_keys$(awk '/^  process-isolation:/{f=1;next} /^  backend-e2e:/{f=0} f' .github/workflows/ci.yml \
+            | grep -E '^  [A-Za-z0-9_-]+:' || true)"
+          if [ -n "$stray_keys" ]; then
+            echo "ERROR: a guard extraction region swallowed an unexpected job key (anchor renamed or inserted between anchors); the region is no longer the expected adjacent pair:" >&2
+            printf '%s\n' "$stray_keys" >&2
+            exit 1
+          fi
+          # every tests/ path named by the process-isolation job's run steps.
+          # R8-3/R7-1: the region ends at the ADJACENT job (backend-e2e), not
+          # the next-next one - spanning e2e let its scripts/tests/ paths (and
+          # any future non-shard mention) count as shard coverage; the match
+          # is path-anchored so 'scripts/tests/...' cannot substring-match.
+          isolation_listed=$(awk '/^  process-isolation:/{f=1;next} /^  backend-e2e:/{f=0} f' .github/workflows/ci.yml \
+            | grep -v '^[[:space:]]*#' | grep -oE '(^|[[:space:]])tests/test_[A-Za-z0-9_]+\.py' | sed 's/^[[:space:]]*//' | sort)
+          for file in backend/tests/test_*.py; do
+            name=$(basename "$file")
+            listed="tests/$name"
+            if ! { printf '%s\n%s\n' "$matrix_listed" "$isolation_listed" | grep -qxF "$listed"; }; then
+              echo "ERROR: $name is not referenced by the backend-test-shards matrix or the process-isolation pytest; it would never run in CI." >&2
+              status=1
+            fi
+          done
+          dupes=$(printf '%s\n%s\n' "$matrix_listed" "$isolation_listed" | sort | uniq -d)
+          if [ -n "$dupes" ]; then
+            echo "ERROR: test file(s) listed by more than one shard or job: $dupes" >&2
+            status=1
+          fi
+          exit "$status"
       - name: Install coverage tooling
         run: pip install pytest-cov==7.1.0
       - name: Download shard coverage data
@@ -619,7 +679,7 @@ jobs:
 
   # --------------------------------------------------------- source hygiene ----
   # Em dashes are banned in frontend UI copy (design-system rule).
-  # The placeholder ban covers platform code only: the challenge-app is
+  # The placeholder ban covers platform code only: the challenge app is
   # participant-facing challenge material, not platform code.
   source-hygiene:
     name: Source hygiene (frontend em dash ban, placeholder ban)
