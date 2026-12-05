@@ -24,7 +24,7 @@ honestly.
 | `challenge-app-option-b/` | "Marina", the clean nginx + FastAPI + SQLite source with the same frontend; its `PARTICIPANT_FILES.json` drives seeding and no defects or flags are planted yet |
 | `docs/` | The full documentation set (27+ documents, see below) |
 | `scripts/` | Dev bootstrap, migrations, seed reset, E2E journey, load test |
-| `.github/workflows/` | CI: required checks (secret scan, backend quality, eight PostgreSQL-backed test shards + coverage gate, process isolation, backend E2E on the split stack, frontend quality incl. both artifact scans, option-b tests, challenge parity, source hygiene) plus an advisory CodeQL scan that is feedback only and never blocks a merge |
+| `.github/workflows/` | CI: required checks (secret scan, backend quality, backend test matrix guard, eight PostgreSQL-backed test shards + coverage gate, process isolation, backend E2E on the split stack, container smoke of the full compose stack, frontend quality incl. both artifact scans plus the Pages build-validation job, option-b tests, challenge parity, source hygiene) plus an advisory CodeQL scan that is feedback only and never blocks a merge |
 | `.opencode/skills/` | Project-local OpenCode skills: eight-lens code review suite and `be-ambitious` |
 
 ## Quick start (D0 local profile)
@@ -78,7 +78,7 @@ PostgreSQL-backed pytest pass/fail results. Collection is not execution.
 
 Demo accounts (dev only, password `Dev-only!Passw0rd!`): `organizer@`,
 `reviewer1@`, `p1.team1@` ... `example.com`. The Marina challenge app runs
-with `cd challenge-app && npm install && npm start` (port 4173).
+with `cd challenge-app && npm ci && npm start` (port 4173).
 Compare the Node and FastAPI Marina variants with `python3 scripts/check_challenge_parity.py`, which replays one fixed scenario against both apps on separate loopback ports with temporary databases.
 
 ## Supervised deployment (Docker Compose or systemd)
