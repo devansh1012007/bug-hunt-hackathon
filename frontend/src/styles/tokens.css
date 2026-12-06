@@ -35,6 +35,7 @@
   --danger-soft: rgba(241, 140, 158, 0.14);
 
   --flag-shadow: #151015;
+  --flag-cloth: #2B2028;
   --flag-highlight: #E978A0;
   --flag-weave-primary: #A84F73;
   --flag-weave-secondary: #D88AA7;
@@ -97,8 +98,9 @@
   --danger-soft: rgba(240, 142, 142, 0.14);
 
   --flag-shadow: #0C1115;
+  --flag-cloth: #1D2931;
+  --flag-weave-primary: #5E93A3;
   --flag-highlight: #8CCFE0;
-  --flag-weave-primary: #315F6E;
   --flag-weave-secondary: #6FAFBE;
   --flag-weave-detail: #A9D4DE;
   --flag-emblem: #EAF0F3;
@@ -139,8 +141,9 @@
   --danger-soft: rgba(159, 48, 48, 0.10);
 
   --flag-shadow: #172A32;
+  --flag-cloth: #B9DDE3;
+  --flag-weave-primary: #236D80;
   --flag-highlight: #236D80;
-  --flag-weave-primary: #397E8E;
   --flag-weave-secondary: #70B6C5;
   --flag-weave-detail: #B9DDE3;
   --flag-emblem: #FFFFFF;
@@ -181,8 +184,9 @@
   --danger-soft: rgba(241, 140, 158, 0.14);
 
   --flag-shadow: #151015;
+  --flag-cloth: #2B2028;
+  --flag-weave-primary: #C46D8A;
   --flag-highlight: #E978A0;
-  --flag-weave-primary: #A84F73;
   --flag-weave-secondary: #D88AA7;
   --flag-weave-detail: #F8EDF2;
   --flag-emblem: #F8EDF2;
@@ -225,8 +229,9 @@
   --danger-soft: rgba(164, 58, 58, 0.10);
 
   --flag-shadow: #4F252A;
+  --flag-cloth: #FBC3B9;
+  --flag-weave-primary: #4F252A;
   --flag-highlight: #E06464;
-  --flag-weave-primary: #B94C4D;
   --flag-weave-secondary: #F1745E;
   --flag-weave-detail: #FBC3B9;
   --flag-emblem: #FFFDFC;
@@ -267,8 +272,9 @@
   --danger-soft: rgba(230, 143, 135, 0.14);
 
   --flag-shadow: #101713;
+  --flag-cloth: #243128;
+  --flag-weave-primary: #6C957D;
   --flag-highlight: #A9D6B7;
-  --flag-weave-primary: #355A44;
   --flag-weave-secondary: #6C957D;
   --flag-weave-detail: #B5D5C0;
   --flag-emblem: #EDF4EE;
