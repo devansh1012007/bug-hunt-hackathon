@@ -31,7 +31,7 @@ All colour values are defined in `frontend/src/styles/tokens.css`. Components mu
 | Selection and soft emphasis | `--signal-soft`, `--signal-soft-strong` |
 | Semantic states | `--ok`, `--warn`, `--danger`, `--info` |
 | Overlays | `--overlay`, `--overlay-heavy` |
-| Landing illustration | `--flag-shadow`, `--flag-highlight`, `--flag-weave-primary`, `--flag-weave-secondary`, `--flag-weave-detail`, `--flag-emblem` |
+| Landing illustration | `--flag-shadow`, `--flag-cloth`, `--flag-highlight`, `--flag-weave-primary`, `--flag-weave-secondary`, `--flag-weave-detail`, `--flag-emblem` |
 
 ### Theme anchors
 

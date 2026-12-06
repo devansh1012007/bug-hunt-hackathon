@@ -390,7 +390,7 @@ function FlagIllustration() {
       <polygon points="104,17.5 108,24 104,30 100,24" fill="var(--gold)" />
 
       {/* Physics-driven swallowtail pennant */}
-      <path ref={clothRef} d="M110 48 L252 48 L230 95 L252 142 L110 142 Z" fill="var(--flag-shadow)" stroke="var(--flag-weave-primary)" strokeWidth="1.1" />
+      <path ref={clothRef} d="M110 48 L252 48 L230 95 L252 142 L110 142 Z" fill="var(--flag-cloth)" stroke="var(--flag-weave-primary)" strokeWidth="1.1" />
 
       {/* Hex-circuit weave overlay */}
       <path ref={weaveRef} d="M110 48 L252 48 L230 95 L252 142 L110 142 Z" fill="url(#sciFiWeave)" />
@@ -411,8 +411,8 @@ function FlagIllustration() {
       <g ref={emblemRef} transform="translate(174 95)">
         <polygon
           points="-28,-16 28,-16 36,0 28,16 -28,16 -36,0"
-          fill="var(--flag-shadow)"
-          fillOpacity="0.88"
+          fill="var(--flag-cloth)"
+          fillOpacity="0.96"
           stroke="var(--purple)"
           strokeWidth="1.2"
         />
