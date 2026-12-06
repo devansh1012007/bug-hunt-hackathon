@@ -8,7 +8,7 @@
    ============================================================ */
 
 html {
-  color-scheme: dark;
+  color-scheme: var(--color-scheme, dark);
 }
 
 body {
@@ -357,13 +357,13 @@ a:hover {
 .btn-primary {
   background: var(--pink-deep);
   border-color: var(--signal);
-  color: #fff3f8;
+  color: var(--button-primary-text);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--pink-deep-hover);
-  border-color: #ff77b0;
-  color: #ffffff;
+  border-color: var(--signal-dim);
+  color: var(--button-primary-text);
 }
 
 .btn-ghost {
@@ -377,7 +377,7 @@ a:hover {
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: rgba(255, 77, 125, 0.14);
+  background: var(--danger-soft);
   border-color: var(--danger);
   color: var(--paper);
 }
@@ -463,7 +463,7 @@ a:hover {
 
 .input::placeholder,
 .textarea::placeholder {
-  color: #745b75;
+  color: var(--placeholder);
 }
 
 .field-error {
@@ -1897,7 +1897,7 @@ table.table {
   width: 52px;
   text-align: right;
   padding-right: 12px;
-  color: #705873;
+  color: var(--placeholder);
   user-select: none;
   font-size: 0.86em;
   line-height: 1.9;
@@ -2238,7 +2238,7 @@ table.table {
 .cmodal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgb(7 6 11 / 0.78);
+  background: var(--overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2583,5 +2583,179 @@ html {
   .landing-countdown-block {
     text-align: left;
     justify-items: start;
+  }
+}
+
+/* ---------- five-theme system and shared visual rhythm ---------- */
+.theme-cycle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--paper);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.theme-cycle:hover:not(:disabled) {
+  border-color: var(--signal);
+  background: var(--panel);
+  color: var(--paper);
+}
+.theme-cycle__prefix {
+  color: var(--muted);
+  font: 11px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.theme-cycle__value {
+  color: var(--paper);
+  font: 600 13px var(--font-ui);
+}
+.auth-theme-row,
+.page-utility {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+.page-utility {
+  margin-bottom: 22px;
+}
+
+body {
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.wrap {
+  padding-left: clamp(20px, 2.5vw, 36px);
+  padding-right: clamp(20px, 2.5vw, 36px);
+}
+.wrap-wide {
+  padding-left: clamp(18px, 2vw, 30px);
+  padding-right: clamp(18px, 2vw, 30px);
+}
+.page {
+  padding-top: 36px;
+  padding-bottom: 76px;
+}
+.stack {
+  gap: 22px;
+}
+.stack-lg {
+  gap: 38px;
+}
+.grid-2,
+.grid-split {
+  gap: 28px;
+}
+.small {
+  font-size: 14px;
+  line-height: 1.55;
+}
+.overline,
+.overline-strong {
+  font-size: 12px;
+}
+.panel-head {
+  gap: 14px;
+  padding: 16px 20px;
+}
+.panel-body {
+  padding: 22px;
+}
+.field {
+  gap: 8px;
+}
+.field-label {
+  font-size: 12px;
+}
+.field-hint,
+.field-error {
+  font-size: 13px;
+}
+.btn {
+  font-size: 15px;
+  padding: 10px 17px;
+}
+.btn-sm {
+  font-size: 13px;
+  padding: 7px 12px;
+}
+.input,
+.select,
+.textarea {
+  font-size: 15px;
+  padding: 10px 12px;
+}
+.topbar-inner {
+  gap: 22px;
+  min-height: 68px;
+}
+.topnav {
+  gap: 20px;
+}
+.shell-topbar {
+  gap: 18px;
+  padding: 14px 24px;
+}
+.shell-topbar__meta {
+  gap: 16px;
+}
+.shell-sidebar {
+  padding: 22px 15px;
+}
+.shell-nav {
+  gap: 7px;
+}
+.shell-nav__item {
+  gap: 12px;
+  padding: 11px 12px;
+}
+.console-page {
+  display: grid;
+  gap: 30px;
+}
+.cs-bar {
+  gap: 16px;
+  padding: 14px 18px;
+}
+.cs-bar__id,
+.cs-bar__actions {
+  gap: 10px;
+}
+@media (max-width: 760px) {
+  .topbar-inner {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .topnav {
+    width: 100%;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .shell-topbar {
+    padding: 12px 16px;
+  }
+  .shell-topbar__meta {
+    gap: 10px;
+  }
+  .panel-body {
+    padding: 18px;
+  }
+  .stack-lg {
+    gap: 30px;
   }
 }

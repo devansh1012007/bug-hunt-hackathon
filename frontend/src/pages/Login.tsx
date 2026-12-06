@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth, homePathFor } from '../lib/auth'
 import { ApiRequestError } from '../lib/api'
 import { Button, ErrorBanner, Field, Panel, PortalHandoffNotice, isWrongPortal } from '../ui/components'
+import ThemeCycleButton from '../components/ThemeCycleButton'
 
 export default function Login() {
   const { login, user, status } = useAuth()
@@ -42,7 +43,8 @@ export default function Login() {
 
   return (
     <div className="wrap page" style={{ display: 'grid', justifyContent: 'center', alignContent: 'start' }}>
-      <div style={{ width: 'min(100%, 440px)', display: 'grid', gap: 16, paddingTop: '7vh' }}>
+      <div style={{ width: 'min(100%, 440px)', display: 'grid', gap: 22, paddingTop: '7vh' }}>
+        <div className="auth-theme-row"><ThemeCycleButton /></div>
         <header style={{ display: 'grid', gap: 6 }}>
           <span className="exhibit-num">EX-AUTH</span>
           <h1 className="display" style={{ fontSize: 'clamp(1.6rem, 4vw, 2.2rem)', margin: 0 }}>Sign in</h1>
