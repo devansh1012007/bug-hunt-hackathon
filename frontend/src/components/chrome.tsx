@@ -1,6 +1,7 @@
 import { NavLink, Link, Outlet, Navigate, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useAuth, homePathFor } from '../lib/auth'
+import ThemeCycleButton from './ThemeCycleButton'
 import { useScrollReveal } from '../lib/useScrollReveal'
 import { Button, Chip, LoadingLine, LoadingShell, Panel } from '../ui/components'
 import {
@@ -87,6 +88,7 @@ export function PublicLayout() {
             ) : (
               <NavLink to="/login">Sign in</NavLink>
             )}
+            <ThemeCycleButton />
           </nav>
         </div>
       </header>

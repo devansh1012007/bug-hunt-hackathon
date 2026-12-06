@@ -244,6 +244,7 @@ export function unmockFetch() {
 /** Prefetch the given queries through the app's api module, then render. */
 export async function renderWithQueries({ load, element, queries = [], routerPath }) {
   const { api } = await load('/src/lib/api.ts')
+  const { ThemeProvider } = await load('/src/lib/theme.tsx')
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } },
   })
@@ -260,16 +261,17 @@ export async function renderWithQueries({ load, element, queries = [], routerPat
       await qc.prefetchQuery({ queryKey: q.key, queryFn: () => api(q.path) })
     }
   }
+  const themedElement = createElement(ThemeProvider, null, element)
   const html = renderToString(
     createElement(
       QueryClientProvider,
       { client: qc },
       routerPath === undefined
-        ? element
+        ? themedElement
         : createElement(
             MemoryRouter,
             { initialEntries: [routerPath] },
-            createElement(Routes, null, createElement(Route, { path: routerPath, element })),
+            createElement(Routes, null, createElement(Route, { path: routerPath, element: themedElement })),
           ),
     ),
   )

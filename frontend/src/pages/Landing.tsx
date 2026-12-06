@@ -146,8 +146,6 @@ function FlagIllustration() {
       }
     }
 
-    const pointer = { active: false, x: 0, y: 0, vx: 0, vy: 0 }
-
     const stepPhysics = (t: number, dt: number) => {
       const { particles, constraints, idx } = sim
       const dtSq = dt * dt
@@ -181,28 +179,12 @@ function FlagIllustration() {
           const ax = 520 + gust * 190 + wave1 * 38 * envelope
           const ay = 26 + (wave1 * 185 + wave2 * 145 + wave3 * 95 + tailSnap * 210) * envelope
 
-          let ix = 0
-          let iy = 0
-          if (pointer.active) {
-            const dx = p.x - pointer.x
-            const dy = p.y - pointer.y
-            const distSq = dx * dx + dy * dy
-            if (distSq < 2600) {
-              const falloff = 1 - distSq / 2600
-              ix = pointer.vx * 18 * falloff
-              iy = (pointer.vy * 22 + (dy >= 0 ? 45 : -45)) * falloff
-            }
-          }
-
           p.px = p.x
           p.py = p.y
-          p.x += vx + (ax + ix) * dtSq
-          p.y += vy + (ay + iy) * dtSq
+          p.x += vx + ax * dtSq
+          p.y += vy + ay * dtSq
         }
       }
-
-      pointer.vx *= 0.85
-      pointer.vy *= 0.85
 
       // Constraint solver iterations for inextensible, fluid cloth
       for (let iter = 0; iter < 7; iter++) {
@@ -286,14 +268,14 @@ function FlagIllustration() {
         const compress = Math.max(0, 1 - dx / REST_DX)
 
         if (slope > 0.03) {
-          // Crease facing away from rim light -> deep pinkish-black fold shadow
+          // Crease facing away from rim light -> theme-specific fold tone
           const alpha = Math.min(0.55, slope * 0.9 + compress * 0.45)
-          el.setAttribute('fill', '#040207')
+          el.setAttribute('fill', 'var(--flag-shadow)')
           el.setAttribute('fill-opacity', alpha.toFixed(3))
         } else {
-          // Crest catching ambient violet/pink light
+          // Crest catching the active theme's accent tone
           const alpha = Math.min(0.32, Math.abs(slope) * 0.55 + compress * 0.28)
-          el.setAttribute('fill', slope < -0.14 ? '#eb5293' : '#6c42b8')
+          el.setAttribute('fill', slope < -0.14 ? 'var(--flag-highlight)' : 'var(--flag-weave-secondary)')
           el.setAttribute('fill-opacity', alpha.toFixed(3))
         }
 
@@ -325,26 +307,6 @@ function FlagIllustration() {
 
     if (reducedMotion) return
 
-    const svgEl = svgRef.current
-    const onPointerMove = (e: PointerEvent) => {
-      if (!svgEl) return
-      const rect = svgEl.getBoundingClientRect()
-      if (!rect.width || !rect.height) return
-      const sx = ((e.clientX - rect.left) / rect.width) * 280
-      const sy = ((e.clientY - rect.top) / rect.height) * 340
-      pointer.vx = sx - (pointer.active ? pointer.x : sx)
-      pointer.vy = sy - (pointer.active ? pointer.y : sy)
-      pointer.x = sx
-      pointer.y = sy
-      pointer.active = true
-    }
-    const onPointerLeave = () => {
-      pointer.active = false
-    }
-
-    svgEl?.addEventListener('pointermove', onPointerMove)
-    svgEl?.addEventListener('pointerleave', onPointerLeave)
-
     let rafId = 0
     let lastMs = performance.now()
     let simTime = 1.04
@@ -359,11 +321,7 @@ function FlagIllustration() {
     }
 
     rafId = requestAnimationFrame(tick)
-    return () => {
-      cancelAnimationFrame(rafId)
-      svgEl?.removeEventListener('pointermove', onPointerMove)
-      svgEl?.removeEventListener('pointerleave', onPointerLeave)
-    }
+    return () => cancelAnimationFrame(rafId)
   }, [reducedMotion])
 
   return (
@@ -377,10 +335,10 @@ function FlagIllustration() {
       style={{ maxWidth: '100%', height: 'auto', touchAction: 'pan-y' }}
     >
       <defs>
-        {/* Tactical hex-circuit weave in ultraviolet and rose-pink */}
+        {/* Fine technical weave using the active theme's accent tones */}
         <pattern id="sciFiWeave" width="12" height="12" patternUnits="userSpaceOnUse">
-          <path d="M0 3h6l3 3-3 3H0" stroke="#5a3880" strokeWidth="0.9" opacity="0.52" />
-          <path d="M6 0v3M6 9v3" stroke="#8558c4" strokeWidth="0.9" opacity="0.34" />
+          <path d="M0 3h6l3 3-3 3H0" stroke="var(--flag-weave-primary)" strokeWidth="0.9" opacity="0.52" />
+          <path d="M6 0v3M6 9v3" stroke="var(--flag-weave-secondary)" strokeWidth="0.9" opacity="0.34" />
           <rect x="8.5" y="5.5" width="1.3" height="1.3" fill="var(--pink)" opacity="0.4" />
         </pattern>
 
@@ -401,38 +359,38 @@ function FlagIllustration() {
       <line x1="184" y1="312" x2="184" y2="316" stroke="var(--line-strong)" strokeWidth="1" />
 
       {/* Armored chamfered pedestal: pinkish-black plinth, bevel riser, collar clamp */}
-      <polygon points="60,312 68,295 140,295 148,312" fill="#0d0811" stroke="var(--line-strong)" strokeWidth="1.1" />
+      <polygon points="60,312 68,295 140,295 148,312" fill="var(--flag-shadow)" stroke="var(--line-strong)" strokeWidth="1.1" />
       <rect x="74" y="302" width="16" height="3" fill="var(--pink)" />
       <rect x="95" y="302" width="18" height="3" fill="var(--gold)" />
       <rect x="118" y="302" width="16" height="3" fill="var(--purple)" />
 
-      <polygon points="82,295 90,273 118,273 126,295" fill="#170f1d" stroke="#5e3a6e" strokeWidth="1.1" />
+      <polygon points="82,295 90,273 118,273 126,295" fill="var(--flag-shadow)" stroke="var(--flag-weave-primary)" strokeWidth="1.1" />
       <line x1="92" y1="278" x2="116" y2="278" stroke="var(--line)" strokeWidth="1" />
       <line x1="88" y1="288" x2="120" y2="288" stroke="var(--line)" strokeWidth="1" />
 
       {/* Mast locking collar clamp */}
-      <rect x="94" y="263" width="20" height="10" fill="#1f1426" stroke="var(--pink)" strokeWidth="1" />
+      <rect x="94" y="263" width="20" height="10" fill="var(--panel-2)" stroke="var(--pink)" strokeWidth="1" />
       <rect x="97" y="266.5" width="3" height="3" fill="var(--pink)" />
       <rect x="108" y="266.5" width="3" height="3" fill="var(--gold)" />
 
       {/* Anodized pinkish-black & amethyst mast */}
-      <rect x="101" y="36" width="6" height="227" fill="#211428" />
-      <rect x="102.2" y="36" width="3.6" height="227" fill="#7c56a8" />
+      <rect x="101" y="36" width="6" height="227" fill="var(--flag-shadow)" />
+      <rect x="102.2" y="36" width="3.6" height="227" fill="var(--flag-weave-secondary)" />
       <rect x="103.5" y="36" width="1.1" height="227" fill="var(--paper)" />
 
       {/* Halyard clamp collars and rigging lines */}
-      <rect x="98" y="46" width="12" height="4" fill="#211428" stroke="var(--purple)" strokeWidth="0.9" />
-      <rect x="98" y="150" width="12" height="4" fill="#211428" stroke="var(--purple)" strokeWidth="0.9" />
-      <line x1="104" y1="35" x2="110" y2="48" stroke="#7c56a8" strokeWidth="1" />
-      <line x1="104" y1="152" x2="110" y2="142.8" stroke="#7c56a8" strokeWidth="1" />
+      <rect x="98" y="46" width="12" height="4" fill="var(--flag-shadow)" stroke="var(--purple)" strokeWidth="0.9" />
+      <rect x="98" y="150" width="12" height="4" fill="var(--flag-shadow)" stroke="var(--purple)" strokeWidth="0.9" />
+      <line x1="104" y1="35" x2="110" y2="48" stroke="var(--flag-weave-secondary)" strokeWidth="1" />
+      <line x1="104" y1="152" x2="110" y2="142.8" stroke="var(--flag-weave-secondary)" strokeWidth="1" />
 
       {/* Faceted octahedral beacon finial */}
-      <polygon points="104,11 112,24 104,35 96,24" fill="#180f20" stroke="var(--purple)" strokeWidth="1.2" />
+      <polygon points="104,11 112,24 104,35 96,24" fill="var(--flag-shadow)" stroke="var(--purple)" strokeWidth="1.2" />
       <polygon points="104,11 112,24 104,24" fill="var(--pink)" opacity="0.92" />
       <polygon points="104,17.5 108,24 104,30 100,24" fill="var(--gold)" />
 
       {/* Physics-driven swallowtail pennant */}
-      <path ref={clothRef} d="M110 48 L252 48 L230 95 L252 142 L110 142 Z" fill="#0d0811" stroke="#5b396c" strokeWidth="1.1" />
+      <path ref={clothRef} d="M110 48 L252 48 L230 95 L252 142 L110 142 Z" fill="var(--flag-cloth)" stroke="var(--flag-weave-primary)" strokeWidth="1.1" />
 
       {/* Hex-circuit weave overlay */}
       <path ref={weaveRef} d="M110 48 L252 48 L230 95 L252 142 L110 142 Z" fill="url(#sciFiWeave)" />
@@ -441,7 +399,7 @@ function FlagIllustration() {
       <g ref={foldGroupRef} clipPath="url(#pennantClip)" />
 
       {/* Static hoist spine anchor strip */}
-      <polygon points="110,48 117,48 117,142.8 110,142.8" fill="#3a2047" />
+      <polygon points="110,48 117,48 117,142.8 110,142.8" fill="var(--flag-weave-primary)" />
       <rect x="110" y="48.5" width="7" height="3" fill="var(--pink)" />
       <rect x="110" y="139.5" width="7" height="3" fill="var(--gold)" />
 
@@ -453,8 +411,8 @@ function FlagIllustration() {
       <g ref={emblemRef} transform="translate(174 95)">
         <polygon
           points="-28,-16 28,-16 36,0 28,16 -28,16 -36,0"
-          fill="#120b17"
-          fillOpacity="0.88"
+          fill="var(--flag-cloth)"
+          fillOpacity="0.96"
           stroke="var(--purple)"
           strokeWidth="1.2"
         />

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Wordmark, roleLabel } from '../components/chrome'
 import { useAuth } from '../lib/auth'
 import { Button, Chip } from '../ui/components'
+import ThemeCycleButton from '../components/ThemeCycleButton'
 
 // STAFF-ONLY chrome (REM-002 Wave 4; WAVE_PLAN §8 amendment 7 / PLAN_REVIEW
 // finding M4): the reviewer navigation lives here, in a module only the staff
@@ -30,6 +31,7 @@ export function ReviewConsoleShell({ children, aside }: { children: ReactNode; a
                 {i.label}
               </NavLink>
             ))}
+            <ThemeCycleButton />
             {user && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginLeft: 8 }}>
                 <Chip tone="muted" title={`Signed in as ${user.email}`}>

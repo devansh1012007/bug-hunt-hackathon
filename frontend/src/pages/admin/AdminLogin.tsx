@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Wordmark } from '../../components/chrome'
+import ThemeCycleButton from '../../components/ThemeCycleButton'
 import { Panel, Button, Field, ErrorBanner, PortalHandoffNotice, isWrongPortal } from '../../ui/components'
 import { useAuth } from '../../lib/auth'
 import { staffHomePathFor } from '../../staff/paths'
@@ -60,7 +61,8 @@ export default function AdminLogin() {
 
   return (
     <div className="wrap page" style={{ display: 'grid', justifyContent: 'center', alignContent: 'start' }}>
-      <div style={{ width: 'min(100%, 440px)', display: 'grid', gap: 16, paddingTop: '7vh' }}>
+      <div style={{ width: 'min(100%, 440px)', display: 'grid', gap: 22, paddingTop: '7vh' }}>
+        <div className="auth-theme-row"><ThemeCycleButton /></div>
         <header style={{ display: 'grid', gap: 6 }}>
           <Wordmark to="/admin" />
           <span className="exhibit-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ShieldIcon size={13} /> STAFF ACCESS</span>

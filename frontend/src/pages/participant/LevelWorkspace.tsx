@@ -69,6 +69,7 @@ import { submitFromOutbox } from '../../lib/api-levels'
 import { buildMultiFileDiff } from '../../lib/diff'
 import { fmtCountdown, fmtDateTime } from '../../lib/format'
 import { EventProgressBar } from '../../components/event/ProgressBar'
+import ThemeCycleButton from '../../components/ThemeCycleButton'
 import { EventWarnings } from '../../components/event/Warnings'
 import { ConfirmModal } from '../../components/event/ConfirmModal'
 import { FlagPanel } from '../../components/workspace/FlagPanel'
@@ -821,6 +822,7 @@ export default function LevelWorkspace() {
           {msLeft === null ? '--:--:--' : msLeft <= 0 ? "Time's up" : fmtCountdown(msLeft)}
         </span>
         <div className="cs-bar__actions">
+          <ThemeCycleButton />
           <Chip tone={chip.tone}>{chip.label}</Chip>
           {/* REM-030: outbox badge with the pending count; opens the bottom
               panel outbox tab with retry/remove controls. */}

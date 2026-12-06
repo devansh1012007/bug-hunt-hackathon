@@ -127,6 +127,7 @@ test('the admin sidebar labels the participants section to match the mounted pag
   const { load, stop } = await startHarness()
   try {
     const { AuthProvider } = await load('/src/lib/auth.tsx')
+    const { ThemeProvider } = await load('/src/lib/theme.tsx')
     const { AdminShell } = await load('/src/admin/AdminShell.tsx')
     mockFetch([])
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
@@ -138,9 +139,13 @@ test('the admin sidebar labels the participants section to match the mounted pag
           MemoryRouter,
           { initialEntries: ['/admin/participants'] },
           createElement(
-            AuthProvider,
+            ThemeProvider,
             null,
-            createElement(AdminShell, null, createElement('div', null, 'ROSTER-PAGE-CONTENT')),
+            createElement(
+              AuthProvider,
+              null,
+              createElement(AdminShell, null, createElement('div', null, 'ROSTER-PAGE-CONTENT')),
+            ),
           ),
         ),
       ),

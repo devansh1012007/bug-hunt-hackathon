@@ -19,6 +19,7 @@ import './styles/app.css'
 // The staff entry is src/staff-main.tsx (admin.html → dist/staff).
 import ParticipantApp from './ParticipantApp'
 import { AuthProvider } from './lib/auth'
+import { ThemeProvider, initializeTheme } from './lib/theme'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -30,13 +31,17 @@ const queryClient = new QueryClient({
   },
 })
 
+initializeTheme()
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <AuthProvider>
-          <ParticipantApp />
-        </AuthProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <ParticipantApp />
+          </AuthProvider>
+        </ThemeProvider>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

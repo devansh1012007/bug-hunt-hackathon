@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { Wordmark } from '../components/chrome'
+import ThemeCycleButton from '../components/ThemeCycleButton'
 import { Button, Chip } from '../ui/components'
 import { ToastProvider } from './ui'
 import { BellIcon, ClipboardCheckIcon, GridIcon, IncidentIcon, KeyIcon, LogoutIcon, MenuIcon, ServerIcon, SlidersIcon, TrophyIcon, UsersIcon } from './icons'
@@ -249,6 +250,7 @@ function ShellInner({ children }: { children: ReactNode }) {
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             {event && <Chip tone={eventTone} size="lg">{event.status}</Chip>}
+            <ThemeCycleButton />
             <NotificationsBell />
             <Link to="/admin/event-config" className="btn btn-sm"><GearIcon size={14} /> Setup</Link>
           </span>

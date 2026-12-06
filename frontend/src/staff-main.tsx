@@ -21,6 +21,7 @@ import './styles/app.css'
 // are excluded from the public participant artifact by construction.
 import StaffApp from './StaffApp'
 import { AuthProvider } from './lib/auth'
+import { ThemeProvider, initializeTheme } from './lib/theme'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -32,13 +33,17 @@ const queryClient = new QueryClient({
   },
 })
 
+initializeTheme()
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <AuthProvider>
-          <StaffApp />
-        </AuthProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <StaffApp />
+          </AuthProvider>
+        </ThemeProvider>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

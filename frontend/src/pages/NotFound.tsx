@@ -1,11 +1,13 @@
 import { Link, useNavigate } from 'react-router-dom'
 
 import { Panel } from '../ui/components'
+import ThemeCycleButton from '../components/ThemeCycleButton'
 
 export default function NotFound() {
   const navigate = useNavigate()
   return (
     <div className="wrap page">
+      <div className="page-utility"><ThemeCycleButton /></div>
       <Panel
         exhibit="EX-404"
         title="Page not found"
