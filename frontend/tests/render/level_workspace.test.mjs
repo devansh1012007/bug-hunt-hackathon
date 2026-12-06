@@ -113,6 +113,7 @@ function sessionRoutes() {
 
 async function renderWorkspace(harness, { queries, fetch } = {}) {
   const { AuthProvider } = await harness.load('/src/lib/auth.tsx')
+  const { ThemeProvider } = await harness.load('/src/lib/theme.tsx')
   const LevelWorkspace = (await harness.load('/src/pages/participant/LevelWorkspace.tsx')).default
   const { api } = await harness.load('/src/lib/api.ts')
   const qc = new QueryClient({
@@ -138,12 +139,20 @@ async function renderWorkspace(harness, { queries, fetch } = {}) {
         MemoryRouter,
         { initialEntries: ['/level/3/run'] },
         createElement(
-          AuthProvider,
+          ThemeProvider,
           null,
           createElement(
-            Routes,
+            ThemeProvider,
             null,
-            createElement(Route, { path: '/level/:levelNo/run', element: createElement(LevelWorkspace) }),
+            createElement(
+              AuthProvider,
+              null,
+              createElement(
+                Routes,
+                null,
+                createElement(Route, { path: '/level/:levelNo/run', element: createElement(LevelWorkspace) }),
+              ),
+            ),
           ),
         ),
       ),
@@ -233,6 +242,7 @@ test('LevelWorkspace surfaces the LEVEL_NOT_OPEN gate envelope with its retry co
   const savedFetch = globalThis.fetch
   try {
     const { AuthProvider } = await harness.load('/src/lib/auth.tsx')
+    const { ThemeProvider } = await harness.load('/src/lib/theme.tsx')
     const LevelWorkspace = (await harness.load('/src/pages/participant/LevelWorkspace.tsx')).default
     const { api } = await harness.load('/src/lib/api.ts')
     globalThis.fetch = async (path) => {

@@ -81,6 +81,7 @@ const ORGANIZER = {
 async function renderApp(harness, { value, url, queries = [] }) {
   // REM-002 split: /admin lives in the staff artifact (StaffApp.tsx).
   const App = (await harness.load('/src/StaffApp.tsx')).default
+  const { ThemeProvider } = await harness.load('/src/lib/theme.tsx')
   const { api } = await harness.load('/src/lib/api.ts')
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } },
@@ -95,7 +96,7 @@ async function renderApp(harness, { value, url, queries = [] }) {
       createElement(
         MemoryRouter,
         { initialEntries: [url] },
-        createElement(exposedAuthContext().Provider, { value }, createElement(App)),
+        createElement(ThemeProvider, null, createElement(exposedAuthContext().Provider, { value }, createElement(App))),
       ),
     ),
   )

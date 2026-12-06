@@ -261,7 +261,7 @@ def seed_reset() -> bool:
     if not compose_ps():
         finding("compose stack not detected; cannot seed via docker. Start scripts/run_dev.sh or docker compose up first.")
         return False
-    code = "import seed, sys; sys.argv=['seed.py','--reset']; seed.main()"
+    code = "import seed; seed.main(reset=True); print('seed reset OK')"
     rc, out = compose_run_python(code)
     ok = rc == 0
     check("seed.py --reset", ok, out[-400:])
@@ -331,6 +331,18 @@ def phase_preflight() -> str | None:
     # resolve the event
     oc = staff_client("organizer@example.com")
     step_up(oc)
+    # P0: audit-chain health is a pre-event gate, not a release-time surprise.
+    av = oc.get(f"{STAFF}/v1/admin/audit/verify").json()
+    check("audit hash chain intact (pre-event gate)", av.get("intact") is True, str(av)[:200])
+    if not av.get("intact"):
+        finding("audit hash chain is BROKEN; all result release is fail-closed until it is repaired "
+                f"(re-provision the DB or restore the chain). broken_at={av.get('broken_at')}")
+    # P2: surface dead-lettered jobs up front (they never complete and block release).
+    sh = oc.get(f"{STAFF}/v1/admin/system/health").json()
+    dead = int((sh.get("jobs") or {}).get("dead", 0))
+    if dead > 0:
+        finding("%d dead-lettered job(s) present pre-event; requeue or clear them before go-live "
+                "(dead jobs fail-close release)." % dead)
     evs = oc.get(f"{STAFF}/v1/admin/events").json()["events"]
     if not evs:
         check("an event exists", False, "no events")
@@ -374,7 +386,7 @@ def admin_sweep(oc: httpx.Client, event_id: str) -> dict:
     # Overview / live ops
     req(oc, "GET", f"/v1/admin/events/{event_id}/live", label="Overview: live ops")
     req(oc, "GET", f"/v1/admin/events/{event_id}/progress", label="Live Operations: progress matrix")
-    req(oc, "GET", f"/v1/admin/system/health", label="Infrastructure: system health")
+    req(oc, "GET", "/v1/admin/system/health", label="Infrastructure: system health")
     req(oc, "GET", f"/v1/admin/events/{event_id}/readiness", label="Setup: readiness items")
 
     # Participants page
@@ -419,7 +431,7 @@ def admin_sweep(oc: httpx.Client, event_id: str) -> dict:
     # Scoreboard / ledger / adjustments
     req(oc, "GET", f"/v1/admin/events/{event_id}/ledger", label="Scoreboard: ledger")
     if ctx.get("team_id"):
-        req(oc, "POST", f"/v1/admin/adjustments",
+        req(oc, "POST", "/v1/admin/adjustments",
             body={"stage_id": _level_stage_id(oc, event_id, 1), "team_id": ctx["team_id"],
                   "points": 1.0, "reason": "rehearsal manual adjustment"},
             expect=200, label="Scoreboard: manual adjustment")
@@ -720,7 +732,7 @@ def execution_plane(oc: httpx.Client, event_id: str) -> None:
     hr("G. isolated execution plane (remote code capability)")
     # try to enable the runtime flag; the env ceiling (execution_enabled=False)
     # locks it -> 422 FEATURE_FLAG_INVALID is the correct fail-closed result.
-    ok, code, body = req(oc, "POST", "/v1/admin/ops/flags/flag_execution_enabled",
+    ok, _code, _body = req(oc, "POST", "/v1/admin/ops/flags/flag_execution_enabled",
                          body={"enabled": True, "reason": "rehearsal: enable execution"},
                          expect=422, label="Execution: flag_execution_enabled is locked (fail-closed)")
     if ok:

@@ -28,6 +28,7 @@ test('AdminLogin directs forgotten passwords to another admin and ships no reset
   const { load, stop } = await startHarness()
   try {
     const { AuthProvider } = await load('/src/lib/auth.tsx')
+    const { ThemeProvider } = await load('/src/lib/theme.tsx')
     const AdminLogin = (await load('/src/pages/admin/AdminLogin.tsx')).default
     // AuthProvider boots in the restoring-session state under renderToString
     // (effects never run), which is the anonymous state the login page serves.
@@ -40,7 +41,7 @@ test('AdminLogin directs forgotten passwords to another admin and ships no reset
         createElement(
           MemoryRouter,
           { initialEntries: ['/admin/login'] },
-          createElement(AuthProvider, null, createElement(AdminLogin)),
+          createElement(ThemeProvider, null, createElement(AuthProvider, null, createElement(AdminLogin))),
         ),
       ),
     )
@@ -62,13 +63,14 @@ test('the removed /admin/admins/reset path renders the 404 fallback, not a reset
   const { load, stop } = await startHarness()
   try {
     const App = (await load('/src/StaffApp.tsx')).default
+    const { ThemeProvider } = await load('/src/lib/theme.tsx')
     mockFetch([])
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
     const html = renderToString(
       createElement(
         QueryClientProvider,
         { client: qc },
-        createElement(MemoryRouter, { initialEntries: ['/admin/admins/reset'] }, createElement(App)),
+        createElement(MemoryRouter, { initialEntries: ['/admin/admins/reset'] }, createElement(ThemeProvider, null, createElement(App))),
       ),
     )
     // Unknown admin paths fall through to the router's catch-all NotFound
