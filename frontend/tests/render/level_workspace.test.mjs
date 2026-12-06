@@ -281,15 +281,19 @@ test('LevelWorkspace surfaces the LEVEL_NOT_OPEN gate envelope with its retry co
         QueryClientProvider,
         { client: qc },
         createElement(
-          MemoryRouter,
-          { initialEntries: ['/level/3/run'] },
+          ThemeProvider,
+          null,
           createElement(
-            AuthProvider,
-            null,
+            MemoryRouter,
+            { initialEntries: ['/level/3/run'] },
             createElement(
-              Routes,
+              AuthProvider,
               null,
-              createElement(Route, { path: '/level/:levelNo/run', element: createElement(LevelWorkspace) }),
+              createElement(
+                Routes,
+                null,
+                createElement(Route, { path: '/level/:levelNo/run', element: createElement(LevelWorkspace) }),
+              ),
             ),
           ),
         ),
