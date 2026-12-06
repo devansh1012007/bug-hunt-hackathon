@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Wordmark } from '../../components/chrome'
+import ThemeCycleButton from '../../components/ThemeCycleButton'
 import { Panel, Button, Field, ErrorBanner, PortalHandoffNotice, isWrongPortal } from '../../ui/components'
 import { useAuth } from '../../lib/auth'
 import { staffHomePathFor } from '../../staff/paths'
