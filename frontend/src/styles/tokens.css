@@ -1,38 +1,47 @@
-/* Design tokens for "The Case File" sci-fi pinkish-black obsidian system.
-   Depth comes from crisp borders and tone steps only: no drop shadows,
-   no heavy blur glows, radius 3px max.
-
-   Palette: deep pinkish-black obsidian canvas (#08060a), dark rose-plum
-   surfaces (#110c14 / #19111d), starlight rose-alabaster prose (#f4ecf2),
-   sleek rose-pink primary signal (#eb5293), ultraviolet (#9b6dff), and
-   restrained champagne-gold instrumentation accents (#d4ad54). */
+/* Semantic design tokens for the Bug Hunt CTF five-theme system.
+   Components consume these names only. Theme palettes live below; layout,
+   typography and product semantics remain shared across both SPA builds. */
 :root {
-  --ink: #08060a;
-  --panel: #110c14;
-  --panel-2: #19111d;
-  --line: #322038;
-  --line-strong: #53335c;
-  --paper: #f4ecf2;
-  --muted: #b098ae;
+  --ink: #151015;
+  --panel: #21171D;
+  --panel-2: #2B2028;
+  --line: #49313E;
+  --line-strong: #8B6678;
+  --paper: #F8EDF2;
+  --muted: #C3AAB6;
 
-  --signal: #eb5293;
-  --signal-dim: #c73875;
-  --signal-soft: rgba(235, 82, 147, 0.11);
-  --signal-soft-strong: rgba(235, 82, 147, 0.21);
+  --signal: #E978A0;
+  --signal-dim: #D65E88;
+  --signal-soft: rgba(233, 120, 160, 0.12);
+  --signal-soft-strong: rgba(233, 120, 160, 0.22);
 
-  --pink: #eb5293;
-  --pink-deep: #9c1b52;
-  --pink-deep-hover: #b82262;
-  --purple: #9b6dff;
-  --purple-deep: #4e2b9e;
-  --gold: #d4ad54;
-  --gold-dim: #b38e3d;
+  --pink: #E978A0;
+  --pink-deep: #9F3A60;
+  --pink-deep-hover: #B84E76;
+  --purple: #8ABBCD;
+  --purple-deep: #638DA0;
+  --gold: #D8B875;
+  --gold-dim: #B89454;
 
-  --ok: #4ade9a;
-  --warn: #d4ad54;
-  --danger: #ff4d7d;
-  --info: #b18cff;
+  --ok: #73CFA4;
+  --warn: #E4C27A;
+  --danger: #F18C9E;
+  --info: #8ABBCD;
 
+  --button-primary-text: #FFFFFF;
+  --placeholder: #B098A5;
+  --overlay: rgb(8 6 10 / 0.78);
+  --overlay-heavy: rgb(8 6 10 / 0.88);
+  --danger-soft: rgba(241, 140, 158, 0.14);
+
+  --flag-shadow: #151015;
+  --flag-highlight: #E978A0;
+  --flag-weave-primary: #A84F73;
+  --flag-weave-secondary: #D88AA7;
+  --flag-weave-detail: #F8EDF2;
+  --flag-emblem: #F8EDF2;
+
+  --color-scheme: dark;
   --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
   --font-ui: 'Archivo', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'Courier New', monospace;
@@ -40,7 +49,228 @@
   --radius: 3px;
   --radius-sm: 2px;
   --speed: 120ms;
-
   --page-max: 1160px;
   --header-h: 56px;
+
+  /* Shared spacing scale: use these values for new layout work. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 22px;
+  --space-6: 28px;
+  --space-7: 36px;
+  --space-8: 48px;
+}
+
+:root[data-theme='dark'] {
+  --ink: #0C1115;
+  --panel: #141C22;
+  --panel-2: #1D2931;
+  --line: #344650;
+  --line-strong: #607F8D;
+  --paper: #EAF0F3;
+  --muted: #A9BAC4;
+
+  --signal: #8CCFE0;
+  --signal-dim: #6FAFBE;
+  --signal-soft: rgba(140, 207, 224, 0.12);
+  --signal-soft-strong: rgba(140, 207, 224, 0.22);
+
+  --pink: #8CCFE0;
+  --pink-deep: #315F6E;
+  --pink-deep-hover: #3E7788;
+  --purple: #8CAAB7;
+  --purple-deep: #5E8190;
+  --gold: #C6AD7E;
+  --gold-dim: #A78D60;
+
+  --ok: #8AC7A2;
+  --warn: #E4C27A;
+  --danger: #F08E8E;
+  --info: #8CCFE0;
+
+  --button-primary-text: #F6FCFD;
+  --placeholder: #9BAEB8;
+  --overlay: rgb(3 8 11 / 0.78);
+  --overlay-heavy: rgb(3 8 11 / 0.88);
+  --danger-soft: rgba(240, 142, 142, 0.14);
+
+  --flag-shadow: #0C1115;
+  --flag-highlight: #8CCFE0;
+  --flag-weave-primary: #315F6E;
+  --flag-weave-secondary: #6FAFBE;
+  --flag-weave-detail: #A9D4DE;
+  --flag-emblem: #EAF0F3;
+  --color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --ink: #F5F9FA;
+  --panel: #FFFFFF;
+  --panel-2: #EAF2F4;
+  --line: #D0E0E5;
+  --line-strong: #708E99;
+  --paper: #172A32;
+  --muted: #405760;
+
+  --signal: #236D80;
+  --signal-dim: #195A6C;
+  --signal-soft: rgba(35, 109, 128, 0.10);
+  --signal-soft-strong: rgba(35, 109, 128, 0.18);
+
+  --pink: #397E8E;
+  --pink-deep: #236D80;
+  --pink-deep-hover: #195A6C;
+  --purple: #527988;
+  --purple-deep: #3B6575;
+  --gold: #815F23;
+  --gold-dim: #6D4F1D;
+
+  --ok: #236B4B;
+  --warn: #77520A;
+  --danger: #9F3030;
+  --info: #236D80;
+
+  --button-primary-text: #FFFFFF;
+  --placeholder: #526871;
+  --overlay: rgb(19 39 47 / 0.42);
+  --overlay-heavy: rgb(19 39 47 / 0.66);
+  --danger-soft: rgba(159, 48, 48, 0.10);
+
+  --flag-shadow: #172A32;
+  --flag-highlight: #236D80;
+  --flag-weave-primary: #397E8E;
+  --flag-weave-secondary: #70B6C5;
+  --flag-weave-detail: #B9DDE3;
+  --flag-emblem: #FFFFFF;
+  --color-scheme: light;
+}
+
+:root[data-theme='dark-pink'] {
+  --ink: #151015;
+  --panel: #21171D;
+  --panel-2: #2B2028;
+  --line: #49313E;
+  --line-strong: #674657;
+  --paper: #F8EDF2;
+  --muted: #C3AAB6;
+
+  --signal: #E978A0;
+  --signal-dim: #D65E88;
+  --signal-soft: rgba(233, 120, 160, 0.12);
+  --signal-soft-strong: rgba(233, 120, 160, 0.22);
+
+  --pink: #E978A0;
+  --pink-deep: #9F3A60;
+  --pink-deep-hover: #B84E76;
+  --purple: #8ABBCD;
+  --purple-deep: #638DA0;
+  --gold: #D8B875;
+  --gold-dim: #B89454;
+
+  --ok: #73CFA4;
+  --warn: #E4C27A;
+  --danger: #F18C9E;
+  --info: #8ABBCD;
+
+  --button-primary-text: #FFFFFF;
+  --placeholder: #B098A5;
+  --overlay: rgb(8 6 10 / 0.78);
+  --overlay-heavy: rgb(8 6 10 / 0.88);
+  --danger-soft: rgba(241, 140, 158, 0.14);
+
+  --flag-shadow: #151015;
+  --flag-highlight: #E978A0;
+  --flag-weave-primary: #A84F73;
+  --flag-weave-secondary: #D88AA7;
+  --flag-weave-detail: #F8EDF2;
+  --flag-emblem: #F8EDF2;
+  --color-scheme: dark;
+}
+
+:root[data-theme='sunrise'] {
+  --ink: #FFF7F2;
+  --panel: #FFFDFC;
+  --panel-2: #F8E8E1;
+  --line: #E8C7BE;
+  --line-strong: #A8736C;
+  --paper: #4F252A;
+  --muted: #624247;
+
+  /* Coral is kept as a decorative accent; the text/focus signal uses a
+     deeper coral so small text and focus rings remain distinguishable. */
+  --signal: #B0474A;
+  --signal-dim: #933F43;
+  --signal-soft: rgba(185, 76, 77, 0.10);
+  --signal-soft-strong: rgba(185, 76, 77, 0.18);
+
+  --pink: #E06464;
+  --pink-deep: #4F252A;
+  --pink-deep-hover: #6B3339;
+  --purple: #315E70;
+  --purple-deep: #264B5C;
+  --gold: #805513;
+  --gold-dim: #68430E;
+
+  --ok: #356B4A;
+  --warn: #805513;
+  --danger: #A43A3A;
+  --info: #315E70;
+
+  --button-primary-text: #FFF7F2;
+  --placeholder: #76575A;
+  --overlay: rgb(79 37 42 / 0.28);
+  --overlay-heavy: rgb(79 37 42 / 0.52);
+  --danger-soft: rgba(164, 58, 58, 0.10);
+
+  --flag-shadow: #4F252A;
+  --flag-highlight: #E06464;
+  --flag-weave-primary: #B94C4D;
+  --flag-weave-secondary: #F1745E;
+  --flag-weave-detail: #FBC3B9;
+  --flag-emblem: #FFFDFC;
+  --color-scheme: light;
+}
+
+:root[data-theme='classic-dark'] {
+  --ink: #101713;
+  --panel: #19231D;
+  --panel-2: #243128;
+  --line: #405347;
+  --line-strong: #6D8977;
+  --paper: #EDF4EE;
+  --muted: #B0C2B4;
+
+  --signal: #A9D6B7;
+  --signal-dim: #8CBCA0;
+  --signal-soft: rgba(169, 214, 183, 0.11);
+  --signal-soft-strong: rgba(169, 214, 183, 0.20);
+
+  --pink: #A9D6B7;
+  --pink-deep: #355A44;
+  --pink-deep-hover: #426D53;
+  --purple: #A6C2D3;
+  --purple-deep: #789BAE;
+  --gold: #D7BC7B;
+  --gold-dim: #B49A5F;
+
+  --ok: #A9D6B7;
+  --warn: #D7BC7B;
+  --danger: #E68F87;
+  --info: #A6C2D3;
+
+  --button-primary-text: #F7FBF7;
+  --placeholder: #A0B5A5;
+  --overlay: rgb(7 13 9 / 0.78);
+  --overlay-heavy: rgb(7 13 9 / 0.88);
+  --danger-soft: rgba(230, 143, 135, 0.14);
+
+  --flag-shadow: #101713;
+  --flag-highlight: #A9D6B7;
+  --flag-weave-primary: #355A44;
+  --flag-weave-secondary: #6C957D;
+  --flag-weave-detail: #B5D5C0;
+  --flag-emblem: #EDF4EE;
+  --color-scheme: dark;
 }
