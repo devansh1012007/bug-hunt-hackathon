@@ -4,7 +4,30 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#101418" />
+    <script>
+      (() => {
+        const themes = {
+          dark: ['#0C1115', 'dark'],
+          light: ['#F5F9FA', 'light'],
+          'dark-pink': ['#151015', 'dark'],
+          sunrise: ['#FFF7F2', 'light'],
+          'classic-dark': ['#101713', 'dark'],
+        };
+        try {
+          const selected = localStorage.getItem('bhctf.theme.v1');
+          if (selected && Object.prototype.hasOwnProperty.call(themes, selected)) {
+            const [color, scheme] = themes[selected];
+            document.documentElement.dataset.theme = selected;
+            document.documentElement.style.colorScheme = scheme;
+            const meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.content = color;
+          }
+        } catch {
+          // The default Dark Pink theme remains available when storage is blocked.
+        }
+      })();
+    </script>
+    <meta name="theme-color" content="#151015" />
     <meta name="robots" content="noindex, nofollow" />
     <meta
       name="description"

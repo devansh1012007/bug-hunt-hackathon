@@ -1,45 +1,55 @@
 # FRONTEND_DOCTRINE.md
 
-Status: active (updated 2026-12-04). Governing engineering and visual doctrine for `frontend/` in Bug Hunt CTF (Fall Back). Supersedes the retired obsidian/bone/volt token values in `docs/FRONTEND_DESIGN_DIRECTION.md` while preserving the core "Case File" structural discipline.
+Status: active (updated 2026-12-06). Governing engineering and visual doctrine for `frontend/` in Bug Hunt CTF (Fall Back). Supersedes the retired obsidian/bone/volt token values in `docs/FRONTEND_DESIGN_DIRECTION.md` while preserving the core "Case File" structural discipline.
 
-## 1. Visual Concept: Sci-Fi Case File (Pinkish-Black Obsidian)
+## 1. Visual Concept: Five-theme Case File
 
-Fall Back is a full-stack debugging investigation framed as a high-precision technical dossier. The interface pairs structural case-file rigor (ruled 1px hairlines, exhibit stamps, tabular monospace receipts, sharp corners) with a nocturnal sci-fi palette anchored in pinkish-black obsidian, rose-pink active signals, deep ultraviolet structure, and restrained champagne-gold instrumentation accents.
+Fall Back remains a methodical technical investigation presented as a precise case file. The selected theme changes the colour atmosphere, while the visual grammar remains consistent across public, participant, reviewer and administrator surfaces.
 
-Core visual rules:
+The structural language remains:
+- Ruled 1px dividers and clear surface boundaries.
+- Exhibit numbers, evidence labels and compact status stamps.
+- Tabular monospace for time, scores and technical receipts.
+- Editorial display headings and restrained, readable body typography.
+- Sharp corners capped at 3px.
+- Generous spacing and clear separation between unrelated tasks.
 
-- Depth comes from surface stepping and 1px hairline borders only. No box-shadow drop shadows, no blurry neon glows, no frosted glassmorphism, and no gradient washes across cards.
-- Corner radius is capped at `3px` (`--radius: 3px`, `--radius-sm: 2px`) to maintain crisp architectural edges.
-- Color follows a 60-30-10 budget: 60% pinkish-black obsidian canvas (`--ink`), 30% dark rose-plum structural panels and borders (`--panel`, `--panel-2`, `--line`, `--line-strong`), and 10% accent budget split cleanly across rose-pink (`--signal`), ultraviolet (`--purple`), and muted champagne-gold (`--gold`).
-- Never convey semantic status by color alone. Every chip, badge, timer phase, and verdict pairs color with explicit monospace text or icon affordance.
+Depth comes from background and surface steps plus borders. Do not add drop shadows, glow effects, frosted glass or gradient washes. No theme may introduce purple or violet hues.
 
-## 2. Authoritative Design Tokens (`frontend/src/styles/tokens.css`)
+The theme selector is one shared button that advances through this fixed sequence: Dark → Light → Dark Pink → Sunrise → Classic Dark → Dark. The initial preference is Dark Pink to preserve the current default for existing users. The preference is stored per browser origin and is applied by both independent SPA entries.
 
-| Token | Hex / Value | Role |
-| --- | --- | --- |
-| `--ink` | `#08060a` | Primary page canvas (deep pinkish-black obsidian) |
-| `--panel` | `#110c14` | Primary raised container and sidebar background |
-| `--panel-2` | `#19111d` | Secondary surface, table headers, input backgrounds |
-| `--line` | `#322038` | Default 1px hairline dividers and panel borders |
-| `--line-strong` | `#53335c` | Emphasized structural borders, chip outlines, datum lines |
-| `--paper` | `#f4ecf2` | Primary prose and headings (starlight rose-alabaster) |
-| `--muted` | `#b098ae` | Secondary labels, timestamps, muted metadata |
-| `--signal` | `#eb5293` | Active navigation, focus rings, link hover, primary border accent |
-| `--signal-dim` | `#c73875` | Dimmed signal step |
-| `--signal-soft` | `rgba(235, 82, 147, 0.11)` | Highlighted code line and subtle selection tint |
-| `--signal-soft-strong` | `rgba(235, 82, 147, 0.21)` | Selected line range and CodeMirror match highlight |
-| `--pink` | `#eb5293` | Hero pennant upper trim, telemetry accents, scorebar legend |
-| `--pink-deep` | `#9c1b52` | Primary CTA fill (`Enter Competition`) and dominant score segment |
-| `--pink-deep-hover` | `#b82262` | Primary CTA hover fill |
-| `--purple` | `#9b6dff` | Mast core, targeting reticle frame, crosshairs, secondary accents |
-| `--purple-deep` | `#4e2b9e` | Mid-tier score bar segment (`Code review 30%`) |
-| `--gold` | `#d4ad54` | Restrained champagne-gold highlights (meta separators, finial core, lower flag trim, 20% score text) |
-| `--ok` | `#4ade9a` | Verified / released / healthy semantic status |
-| `--warn` | `#d4ad54` | Paused / warning / approaching deadline semantic status |
-| `--danger` | `#ff4d7d` | Rejected / destructive / critical alert semantic status |
-| `--info` | `#b18cff` | Sealed / in-review / informational semantic status |
+## 2. Authoritative Design Tokens and Theme Palettes
 
-Rule on hardcoding: component stylesheets (`app.css`, `admin.css`, `editor.css`, `editable.css`, `flagpanel.css`) must reference tokens from `tokens.css` rather than one-off hex colors.
+All colour values are defined in `frontend/src/styles/tokens.css`. Components must use semantic custom properties rather than hardcoded theme-specific values. The token names are the stable contract; changing the selected theme only changes the values behind them.
+
+| Role | Semantic tokens |
+| --- | --- |
+| Canvas and surfaces | `--ink`, `--panel`, `--panel-2` |
+| Text | `--paper`, `--muted`, `--placeholder` |
+| Borders and focus | `--line`, `--line-strong`, `--signal`, `--signal-dim` |
+| Actions | `--pink-deep`, `--pink-deep-hover`, `--button-primary-text` |
+| Selection and soft emphasis | `--signal-soft`, `--signal-soft-strong` |
+| Semantic states | `--ok`, `--warn`, `--danger`, `--info` |
+| Overlays | `--overlay`, `--overlay-heavy` |
+| Landing illustration | `--flag-shadow`, `--flag-highlight`, `--flag-weave-primary`, `--flag-weave-secondary`, `--flag-weave-detail`, `--flag-emblem` |
+
+### Theme anchors
+
+| Theme | Canvas | Main surface | Primary text | Secondary text | Accent |
+| --- | --- | --- | --- | --- | --- |
+| Dark | `#0C1115` | `#141C22` | `#EAF0F3` | `#A9BAC4` | `#8CCFE0` |
+| Light | `#F5F9FA` | `#FFFFFF` | `#172A32` | `#405760` | `#236D80` |
+| Dark Pink | `#151015` | `#21171D` | `#F8EDF2` | `#C3AAB6` | `#E978A0` |
+| Sunrise | `#FFF7F2` | `#FFFDFC` | `#4F252A` | `#624247` | `#E06464` |
+| Classic Dark | `#101713` | `#19231D` | `#EDF4EE` | `#B0C2B4` | `#A9D6B7` |
+
+Sunrise retains the supplied five colour anchors: deep wine `#4F252A`, coral `#E06464`, warm orange `#F1745E`, warm cream `#EDD0AC` and soft blush `#FBC3B9`. Coral is used for decorative emphasis; the deeper `--signal` value is used for small text and focus states.
+
+Light and Sunrise deliberately use darker secondary text (`#405760` and `#624247`) so secondary information remains readable on their light surfaces. These values still need to be checked against each actual component surface, not only the page canvas.
+
+The `--purple` and `--purple-deep` names remain temporary compatibility aliases for existing consumers. Their values resolve to each theme's neutral information colour. No theme uses purple or violet.
+
+All five palettes must be verified numerically against WCAG 2.2 AA text and non-text contrast requirements. Never use colour alone to communicate status. Every status keeps its textual label or an equivalent accessible name.
 
 ## 3. Typography & Copy Discipline
 
@@ -54,16 +64,16 @@ Rule on hardcoding: component stylesheets (`app.css`, `admin.css`, `editor.css`,
 The landing hero flag (`FlagIllustration` in `frontend/src/pages/Landing.tsx`) is an interactive vector engineering standard rather than a static or keyframed clip-art graphic:
 
 - **Cloth Physics Solver**: A `19 x 7` Verlet particle grid (`133` nodes) with horizontal, vertical, diagonal shear, and skip-one bending constraints solved over `7` relaxation iterations per `requestAnimationFrame` tick. Column `0` stays pinned along the hoist spine (`x = 110`).
-- **Aerodynamic Forces**: Combines steady horizontal wind tension, subtle downward fabric weight, three non-harmonic traveling wave terms propagating from hoist (`u = 0`) to swallowtail tips (`u = 1`), periodic gust envelopes, and cursor pointer wind impulses on hover.
+- **Aerodynamic Forces**: Combines steady horizontal wind tension, subtle downward fabric weight, three non-harmonic traveling wave terms propagating from hoist (`u = 0`) to swallowtail tips (`u = 1`), and periodic gust envelopes. Pointer position does not influence the cloth.
 - **Zero React Re-Renders**: All frame updates mutate SVG DOM `ref` attributes directly (`clothRef`, `clipClothRef`, `weaveRef`, `topTrimRef`, `bottomTrimRef`, `foldGroupRef`, `emblemRef`) without triggering React state reconciliation.
-- **3D Fold Shading & Coupled Emblem**: Vertical surface-slope bands clipped to the live swallowtail boundary render dark fold creases (`#040207`) and ambient violet/pink wave crests (`#6c42b8` / `#eb5293`). The center `</>` targeting shield translates, rotates, and horizontally foreshortens directly from the live mid-cloth nodes.
+- **3D Fold Shading & Coupled Emblem**: Vertical surface-slope bands clipped to the live swallowtail boundary render theme-aware fold tones and accent crests via the `--flag-*` tokens. The center `</>` targeting shield translates, rotates, and horizontally foreshortens directly from the live mid-cloth nodes.
 - **Reduced Motion Compliance**: Under `prefers-reduced-motion: reduce`, the solver runs `65` warm-up steps offline to settle into a realistic draped pose once and skips scheduling `requestAnimationFrame`.
 - **Bidirectional Scroll Fade**: Public-route sections across Landing, Event Details, Rules, Privacy, Terms, and the site footer smoothly fade and settle in when scrolling into view from the bottom (`--scroll-vis`, `--scroll-shift`, `--scroll-scale`) and fade cleanly out when scrolling out toward the sticky top header (`useScrollReveal` in `frontend/src/lib/useScrollReveal.ts` mounted via `PublicLayout`), with `:focus-within` and `prefers-reduced-motion` overrides ensuring full accessibility.
 - **Brand Continuity**: `FlagIcon` (`frontend/src/ui/icons.tsx`) and `frontend/public/favicon.svg` share the notched swallowtail silhouette, faceted diamond finial, mast base, and pinkish-black / violet / gold palette.
 
 ## 5. Forbidden Patterns (Anti-Slop Guardrails)
 
-- No purple-gradient cards, radial background orbs, blurred neon shadows, or glossy pill capsules.
+- No purple or violet hues, purple-gradient cards, radial background orbs, blurred neon shadows, drop shadows, or glossy pill capsules.
 - No fake status tickers (`"LATENCY: 12ms"`), hallucinated score gauges, or decorative pulsing green dots on static labels.
 - No third-party icon libraries (Lucide, FontAwesome, Heroicons) or emoji in UI chrome. Extend `frontend/src/ui/icons.tsx` using clean `24x24` `1.5px` square-cap stroke SVG primitives.
 - No symmetrical three-card SaaS feature triads or cards nested inside bordered cards.

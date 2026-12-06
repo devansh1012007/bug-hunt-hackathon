@@ -10,6 +10,14 @@ export const THEME_IDS = Object.freeze([
 
 export const DEFAULT_THEME = 'dark-pink';
 
+export const THEME_CANVAS_COLORS = Object.freeze({
+  dark: '#0C1115',
+  light: '#F5F9FA',
+  'dark-pink': '#151015',
+  sunrise: '#FFF7F2',
+  'classic-dark': '#101713',
+});
+
 export const THEME_LABELS = Object.freeze({
   dark: 'Dark',
   light: 'Light',

@@ -835,10 +835,10 @@ table.table {
   border-right: 0;
 }
 
-/* Tone steps for the score split: deep rose-pink primary, ultraviolet, and restrained gold. */
+/* Score split tones remain semantic and adapt with the selected theme. */
 .scorebar-seg--volt {
   background: var(--pink-deep);
-  color: #fff3f8;
+  color: var(--button-primary-text);
   font-weight: 600;
 }
 

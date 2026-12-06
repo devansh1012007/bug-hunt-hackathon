@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import {
   DEFAULT_THEME,
   THEME_STORAGE_KEY,
+  THEME_CANVAS_COLORS,
   getNextTheme,
   isThemeId,
   persistTheme,
@@ -22,6 +23,8 @@ function applyTheme(theme: ThemeId): void {
   document.documentElement.dataset.theme = theme
   document.documentElement.style.colorScheme =
     theme === 'light' || theme === 'sunrise' ? 'light' : 'dark'
+  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (themeColor) themeColor.content = THEME_CANVAS_COLORS[theme]
 }
 
 /** Run synchronously in each application entry before React mounts. */
