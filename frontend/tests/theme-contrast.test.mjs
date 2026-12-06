@@ -50,6 +50,11 @@ test('all five themes meet text and UI contrast targets on their primary surface
     requireContrast(theme, 'signal', 'panel-2', 4.5, `${themeId} signal text on secondary surface`)
     requireContrast(theme, 'button-primary-text', 'pink-deep', 4.5, `${themeId} primary button text`)
     requireContrast(theme, 'flag-weave-primary', 'ink', 3, `${themeId} flag outline on canvas`)
+    for (const semantic of ['ok', 'warn', 'danger', 'info']) {
+      requireContrast(theme, semantic, 'ink', 4.5, `${themeId} ${semantic} text on canvas`)
+      requireContrast(theme, semantic, 'panel', 4.5, `${themeId} ${semantic} text on surface`)
+      requireContrast(theme, semantic, 'panel-2', 4.5, `${themeId} ${semantic} text on secondary surface`)
+    }
     requireContrast(theme, 'flag-weave-primary', 'panel', 3, `${themeId} flag outline on surface`)
     requireContrast(theme, 'line-strong', 'panel', 3, `${themeId} control boundary on surface`)
     requireContrast(theme, 'line-strong', 'panel-2', 3, `${themeId} control boundary on secondary surface`)
